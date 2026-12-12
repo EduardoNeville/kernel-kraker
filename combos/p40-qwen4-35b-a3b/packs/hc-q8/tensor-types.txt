@@ -1,0 +1,29 @@
+{
+ "path": [
+  "/home/eduardoneville/models/qwen4-35b-a3b-hc-q8/Qwen4-35B-A3B-Q2_K-hc-q8.gguf"
+ ],
+ "arch": "qwen4exp",
+ "name": "Qwen4-35B-A3B",
+ "n_tensors": 882,
+ "layers": 40,
+ "embd": 2048,
+ "experts": 256,
+ "top_k": 8,
+ "context": 1048576,
+ "total_gb": 27.695,
+ "ple_sparse_gb": 12.083,
+ "expert_stack_gb": 13.086,
+ "dense_gb": 2.526,
+ "active_gb_per_token": 2.9348,
+ "types_gb": {
+  "iq4_nl": 11.52,
+  "q2_K": 7.046,
+  "q4_K": 6.04,
+  "q8_0": 2.955,
+  "f32": 0.091,
+  "bf16": 0.043
+ },
+ "bw_gbs": 253.0,
+ "roofline_tps": 86.2,
+ "note": "active_gb = dense weights + expert stacks x top_k/n_expert; excludes the PLE table and token_embd (gathers)"
+}
