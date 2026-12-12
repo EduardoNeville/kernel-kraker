@@ -135,6 +135,27 @@ Docs corrected in this step: `docs/PROFILE-2026-12-12.md` (bf16 label, launch bu
 42 t/s rather than 62 t/s ceiling). Nothing was added to `matrix.yaml` - there is no valid
 treatment yet.
 
+## 2026-12-12 - step 6: the repository is public
+
+`https://github.com/EduardoNeville/kernel-kraker`, public, branch `main`, MIT for our code with a
+third-party note (llama.cpp/ggml MIT, no weights, no vendor runtime redistributed).
+
+- 50 files, 1.1 MB. `results/raw/*.jsonl` (the ledger) is committed; `results/gate-*.log` is
+  git-ignored because it is multi-megabyte and regenerable from the binaries.
+- Verified by cloning to a fresh directory and running every self-test from the clone:
+  `bench/run.sh --self-test`, `bench/report.py --self-test`, `bench/shape.sh --list`,
+  `tools/matrix.py`, `tools/gguf_info.py` - all pass with nothing but python3 and bash.
+- The fork's `src/llama-vocab.cpp` patch 01 is deliberately NOT committed in
+  `~/pkgs/src/llama.cpp-p40`; it is captured here as `patches/01-qwen4-pretokenizer.patch` so this
+  repository is self-contained and that fork's release flow is untouched.
+- Local absolute paths (`/home/eduardoneville/...`) appear in a few generated and prose files.
+  They are the author's own machine and the account is public; they were not rewritten, because
+  editing generated `RESULTS.md` by hand is exactly what its header forbids.
+
+Also running: the first correctness gate (`bench/gate.sh`, full op suite then perplexity) detached,
+so a harness timeout cannot kill it. Its verdict and the perplexity band go into `bench/expected.json`
+when it lands.
+
 `combos/p40-qwen4-35b-a3b/docs/PROFILE-2026-12-12.md`. 2,372 kernel launches per token, 23% of wall
 idle, and 59% of GPU time in `mul_mat_vec` at 84-156 GB/s:
 
