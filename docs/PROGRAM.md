@@ -160,6 +160,8 @@ overhead-bound:
 | 2 | whole-graph CUDA graphs for the fixed-width verify step | the fork measured +6.7% on the speculative path after graphs were rejected twice on plain decode | graph capture with the indexer's dynamic selection |
 | 3 | MTP drafting with sampled verification | +13-57% published on other cards | the fork already lost time to a draft head that silently accepted 0/1191 |
 | 4 | one launch per layer for the 8 expert FFNs (fused dispatch, dp4a) | **already true** - `moe_weighted_reduction_f32` runs 40.6x/token, so the 7 adds are one kernel | none, nothing to do |
+| 4b | the three geometry constants (q2_K warps, q8_0 rows, q4_K rows) | **refuted** at +/-2% resolution: 1.0225 [0.9975,1.0395], 1.0115 [0.9840,1.0365], 0.9975 [0.9745,1.0230] - `combos/p40-qwen4-35b-a3b/docs/H1-VERDICT.md` | none, the lever is not there |
+| 4c | hc_ffn bf16 -> q8_0 pack (-5.4% bytes/token) | **refused by the quality gate**: KLD 0.028168, top-1 94.284% | shipping a measurable behaviour change for an unmeasurable speed gain |
 | 5 | GDN recurrence + conv fused, state kept in registers across the 30 layers | removes the #27980 suspect | bitwise state layout, needs the gate |
 | 6 | QSA indexer on sm_61: `turing_mma_available()` currently gates the fast kernel off | 10 passes/token from generic to DP4A | block selection must stay identical or KLD moves |
 | 7 | hyper-connection chain fused (160 small GEMMs/token) | unknown, profile first | newly added upstream, no Pascal baseline |

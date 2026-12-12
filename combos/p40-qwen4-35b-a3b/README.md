@@ -55,19 +55,27 @@ is the build against its own reference: CUDA is not bit-deterministic, so KLD se
 
 | quantity | value | source |
 |---|---|---|
-| end-to-end, same build, two sessions | **13.7%** spread (26.50 vs 30.14) | ours, `results/raw`; `docs/CALIBRATION.md` |
-| per-shape, same build, one session | 28-55% per-run spread | ours, `results/calibration-2026-12-12.md` |
+| **per-shape, 100 rounds, median with bootstrap CI** | **+/-2.0%** (identical geometry reads 0.9995, CI [0.9685, 1.0080]) | ours, `tools/ab_ci.py`; `docs/CALIBRATION.md` |
+| per-shape, 12 rounds | +/-12% - same instrument, too few rounds | ours |
+| end-to-end, same build, two sessions | 13.7% spread (26.50 vs 30.14) | ours, `results/raw` |
 
-So this bundle **claims nothing below 15%**: a 5% difference is a TIE, not a small win. Interleaved A,B,B,A
-once drifted -19% from a 23 C -> 39 C start state (`results/raw/…152404Z`) - UNMEASURABLE, thermal.
+A kernel-shape claim needs >= 4% (twice the +/-2% resolution) and 100 rounds. An end-to-end claim needs
+>= 15% until someone achieves an in-session ABBA with cooling on this card - one attempt drifted -19%
+from a 23 C -> 39 C start state (`results/raw/…152404Z`) and was abandoned as thermal.
 
 ## What this is not
 
 **It is not a kernel optimization.** The 34.9% gap is structural: pack, offload config, a ~59-node serial
-chain per layer. The three geometry constants the profile suggested (q2_K 4->2 warps, q8_0 rows 2->4 at
-small M, q4_K rows 4->8) are **UNPROVEN**, parked in `patches/candidates/02-mmvq-smallk-geometry-UNPROVEN.patch`;
-the combined patch is **not judged**. Its readings (72.1 -> 80.1 GB/s, then 93.0 from the same code an
-hour later) measure the instrument.
+chain per layer. Three levers were tested and all three failed, each with its numbers:
+
+| lever | result |
+|---|---|
+| geometry constants (q2_K warps, q8_0 rows, q4_K rows) | **refuted**: 1.0225 / 1.0115 / 0.9975, all CIs straddle 1.0 with +/-2% resolution - `docs/H1-VERDICT.md` |
+| launch fusion | **already done** by the engine: `moe_weighted_reduction_f32` runs 40.6x/token |
+| hc_ffn bf16 -> q8_0 pack (-5.4% bytes/token) | **refused by the quality gate**: KLD 0.028168, top-1 94.284% vs a 98% bar - `packs/hc-q8/MANIFEST.md` |
+
+What remains is the ~59-node serial chain per layer, which is dependency latency rather than geometry
+or bandwidth, and has not been attacked yet.
 
 The kernel lane was **redirected to rented hardware with lockable clocks**: this card cannot resolve effects
 below ~8% at best (150 W + the paired instrument), not below 12-14% end-to-end (`-lgc` is unsupported on
