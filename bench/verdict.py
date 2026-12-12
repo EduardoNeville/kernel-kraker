@@ -79,9 +79,14 @@ def parse_ops(text):
 def parse_ppl(text):
     m = PPL_FINAL.search(text)
     if not m:
-        return {"value": None, "stderr": None}
+        return {"value": None, "stderr": None, "chunks": None}
+    # The perplexity band belongs to a chunk count as much as to a corpus: this corpus reads ~2.82
+    # over 30 chunks and ~4.14 over the first 3. A band recorded at one count and checked at another
+    # is meaningless, so the count travels with the number.
+    c = re.search(r"calculating perplexity over (\d+) chunks", text or "")
     return {"value": float(m.group(1)),
-            "stderr": float(m.group(2)) if m.group(2) else None}
+            "stderr": float(m.group(2)) if m.group(2) else None,
+            "chunks": int(c.group(1)) if c else None}
 
 
 def parse_gates(text):
@@ -206,12 +211,17 @@ def check_entry(exp, got):
                         " (the band belongs to one file)")
 
     ppl = got["ppl"]["value"]
+    got_chunks = got["ppl"].get("chunks")
     if ppl is None:
         problems.append("no 'Final estimate' in results/gate-perplexity.log")
     elif exp.get("ppl") is None:
         problems.append("ppl unbaselined in expected.json (gate.sh:152 would not gate)")
     elif exp.get("band") is None:
         problems.append("expected.json has ppl but no band (gate.sh:153-154 fails)")
+    elif exp.get("chunks") and got_chunks and int(exp["chunks"]) != int(got_chunks):
+        problems.append(f"ppl was recorded over {exp['chunks']} chunks but this log ran "
+                        f"{got_chunks}: the band belongs to a chunk count, re-baseline or re-run "
+                        f"with the recorded count")
     elif not in_band(ppl, float(exp["ppl"]), float(exp["band"])):
         problems.append(f"ppl {ppl} outside {exp['ppl']} +/- {exp['band']}")
 
@@ -281,7 +291,8 @@ def cmd_write(args):
 
     kld = got["kld"]
     entry = {"ppl": ppl,
-             "band": band_for(ppl),
+             "chunks": got["ppl"].get("chunks"),
+             "band": band_for(ppl, got["ppl"].get("stderr")),
              "corpus_sha256": sha,
              "ops_min": got["ops"]["total"],
              "kld_max": round(float(kld["self"]) + 0.02, 4)

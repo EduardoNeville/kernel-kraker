@@ -1,11 +1,12 @@
 {
   "p40-qwen4-35b-a3b": {
     "ppl": 2.8194,
+    "chunks": 30,
     "band": 0.0705,
     "corpus_sha256": "b18e21d1353cdc194a6e8dda9dfeeec2bf85d2057f826c217b7e59973b8fd8bb",
     "ops_min": 20062,
     "kld_max": 0.0272,
     "kld_base_sha256": null,
-    "note": "recorded 2026-12-12T18:19:42Z from results/gate-ops.log, results/gate-perplexity.log, results/gate-kld.json, /tmp/gate-run.log (corpus sha256 from file)"
+    "note": "recorded 2026-12-12T21:13:30Z from results/gate-ops.log, results/gate-perplexity.log, results/gate-kld.json, /tmp/gate-run.log (corpus sha256 from file)"
   }
 }
