@@ -376,3 +376,50 @@ the rented lane; the published combo keeps the original pack.
 
 This is the protocol doing its job: the change that looked like the safe one from the byte count is
 the one the quality gate stops.
+
+## 2026-12-12 - step 13: the instrument was wrong, not the card - and H1 dies
+
+Three agents delivered the rental lane, the hc-q8 pack and the experiment spec. Then a cheap check
+overturned the conclusion of steps 9 and 10.
+
+**A three-agent swarm, and what each caught:**
+
+| agent | delivered | caught |
+|---|---|---|
+| rental lane | `bench/rent/` (dry-run default, key required, `$5` budget guard, `-lgc` refusal) | - |
+| pack | hc-q8 pack, 80-tensor dry-run gate, 84 s quantize (not the 20 min budgeted) | - |
+| experiment spec | `docs/EXPERIMENT-2026-12.md` | **H1 cannot run on a 3090**: `KRAKER_MMVQ_GEOM` is compiled only under `__CUDA_ARCH_LIST__ == 610`, and a modern arch build uses the generic table |
+
+**The pack was refused by its own gate.** Against the original pack's reference logits, 30 chunks:
+Mean KLD **0.028168 +/- 0.001222** (`kld_max` 0.0272), same top token **94.284 +/- 0.296 %** against a
+98% bar. Both fail. For at most +5.4% of roofline that this card cannot otherwise demonstrate, the
+trade is refused: the published combo keeps the original pack.
+
+**Then the correction.** `--ab`'s verdict rejects runs whose IQR is wide. The IQR measures how much
+individual rounds vary - it says nothing about the error on the *median*, which falls as 1/sqrt(n).
+Re-scored with a bootstrap CI (`tools/ab_ci.py`), on identical geometry and 100 rounds:
+
+    median 0.9995   95% CI [0.9685, 1.0080]   ->  +/-1.98%
+
+So the card resolves **2%**, not 15%. Steps 9 and 10 were measuring my statistic, not the hardware. The
+failed fixes recorded there (no `-lgc`, burn-in, longer samples) remain true and explain the per-round
+spread; they were never the limit.
+
+**H1, measured properly** (100 rounds per shape, order swapped, bootstrap CI):
+
+| shape | change | median | 95% CI | verdict |
+|---|---|---|---|---|
+| q2_K 2048x512 | nwarps 4 -> 2 | 1.0225 | [0.9975, 1.0395] | TIE |
+| q4_K 512x2048 | rows 4 -> 8 | 1.0115 | [0.9840, 1.0365] | TIE |
+| q8_0 2048x2048 | rows 2 -> 4 | 0.9975 | [0.9745, 1.0230] | TIE |
+
+All CIs straddle 1.0; the largest estimate is +2.2% inside a +/-2.1% resolution. **The geometry lever
+does not exist on these shapes** - and the earlier "72.1 -> 80.1 GB/s" that justified it was noise.
+`combos/p40-qwen4-35b-a3b/docs/H1-VERDICT.md` holds the numbers.
+
+Where that leaves this combo: launch lane closed (already fused), geometry refuted, pack refused on
+quality. What remains is the ~59-node serial chain per layer - a dependency-latency problem, which is
+the one class the profile pointed at and nobody has attacked yet.
+
+Corrected documents: `docs/CALIBRATION.md` (resolution table + a section naming the statistic error),
+`combos/.../docs/H1-VERDICT.md`, `packs/hc-q8/MANIFEST.md` (cross-reference).

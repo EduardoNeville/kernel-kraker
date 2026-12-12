@@ -6,23 +6,30 @@ same build does not beat itself by a clear margin, no downstream claim is measur
 
 ## Measured 2026-12-12
 
-Source: `results/calibration-2026-12-12.md`. Same library on both arms throughout.
+Source: `results/calibration-2026-12-12.md` plus the correction below.
 
 | quantity | value |
 |---|---|
-| Part A, run 1 - same build vs itself, per shape | **NOT MEASURABLE**: 13.2-19.3 GB/s on one shape, 46% spread; 17-30% on the others |
-| Part A, run 2 - paired interleaving, median of paired ratios | median **1.058**, spread 44% (identical code: true ratio 1.000) |
-| Part B, ratio - same build vs itself, end-to-end, two sessions | **13.7%** spread (26.50 vs 30.14 t/s) |
-| Part B, wall clock - one full ABBA session with cooling to <=26 C | **not achievable on this card**: a burn-in leaves it at 88 C, and the 600 s cooling timeout expires first |
-| minimum detectable effect - this card, this build | **~15% per shape, ~14% end-to-end across sessions** |
+| **resolution, per shape, 100 rounds** | **+/-2.0%** (median ratio 0.9995, 95% CI [0.9685, 1.0080] on identical geometry) |
+| resolution, per shape, 12 rounds | +/-12% - the same instrument, too few rounds |
+| end-to-end tg128, same build, two sessions | 13.7% (26.50 vs 30.14 t/s) |
+| end-to-end, in-session ABBA with cooling | not achieved: a burn-in leaves the card at 88 C and the 600 s cooling timeout expires first |
+| KLD self-noise | 0.0072 at 30 chunks, 0.021 at 1 chunk (section 5) |
 
-Three fixes were tried and failed, recorded in the file above so nobody repeats them: clock locking
-(`-lgc` is unsupported on Pascal), longer samples (6 s samples still spread 24%), and 150 s burn-in to
-steady state (paired ratios still spread 39%). The variance is per-invocation on a passively cooled,
-power-capped card that also drives this machine's display.
+### The correction that matters: I used the wrong statistic
 
-**Operational consequence**: a change is worth measuring on its own only if its predicted effect is
->= 15% end-to-end. Smaller changes are bundled and judged together, or not made at all.
+The first calibration reported "UNMEASURABLE at 12-16%" from the IQR of per-round ratios. The IQR
+describes how much *individual* rounds vary (28-55% here, because the clock cannot be locked) - it says
+nothing about how precisely the *median* is known, and that shrinks as 1/sqrt(samples).
+
+Measured properly (`tools/ab_ci.py`, bootstrap CI of the median, 100 rounds, order swapped each round):
+
+    identical geometry    median 0.9995   95% CI [0.9685, 1.0080]   -> +/-1.98%
+
+So this card **can** resolve a 4% kernel effect, and the 15% figure in WORKLOG steps 9-10 was an
+artifact of my statistic, not a property of the hardware. The failed fixes recorded earlier (no `-lgc`,
+burn-in, longer samples) are still true and still worth knowing - they explain the per-round spread, not
+the limit of the measurement.
 
 ## 1. The rule
 

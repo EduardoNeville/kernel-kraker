@@ -237,3 +237,7 @@ So the pack stays a candidate for the rented-hardware lane, where the speed gain
 second-quality reference can be built; it is **not** part of the published combo. Keeping it would
 mean shipping a measurable behavioural change in exchange for a speed gain we cannot demonstrate -
 which is the exact trade `docs/PROTOCOL.md` section 6 exists to refuse.
+
+> Note (same session): the geometry hypothesis H1 was refuted with the fixed instrument
+> (`docs/H1-VERDICT.md`). The pack remains a candidate, but it is now the *only* candidate lever for
+> this combo, and its quality gate failed. Do not ship it on a speed argument alone.
