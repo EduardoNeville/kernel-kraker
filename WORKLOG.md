@@ -344,3 +344,35 @@ It exits 1 only for no GPU or a missing/wrong model; everything else is a warnin
 landed in a commit - `bench/run.sh` (my own invocation raced an agent's edit) and `VERIFY.sh` (committed
 half-written because `git add -A` ran while the agent was still editing, so the first real run died with a
 syntax error at line 67). Both were caught by running the artifact, not by reading the commit.
+
+## 2026-12-12 - step 12: rental lane, pack variant, and the pack's quality gate
+
+Swarm of three: rental lane (`bench/rent/`, dry-run by default), pack variant (CPU only), experiment
+spec (`docs/EXPERIMENT-2026-12.md`).
+
+**Rental lane** (committed): `provider.sh` is the only file that calls `curl`; `up.sh` is a dry run
+unless both `--yes-i-mean-it` and `RUNPOD_API_KEY` are present, is idempotent by `kk-<combo>`, and
+`cost.sh` refuses an estimate over the $5 budget (40 h on a 3090 = $8.80 -> exit 2). `run.sh` attempts
+`nvidia-smi -lgc` and **refuses to run the A/B if the card cannot lock** - the P40's whole problem in
+one line of enforcement. Verified with a blocking `curl` stub: zero network calls on a dry run.
+
+**Pack variant** (committed): dry run showed **exactly 80 bf16 -> q8_0 changes**, which matters because
+the naive invocation would have re-quantised 338 tensors. Real pass took **84 s**, not the 20 min the
+queue budgeted - the next combo budgets ~2 min. Verified independently: dense 2.684 -> 2.526 GB,
+active 3.0933 -> 2.9348 GB/token, roofline 81.1 -> **85.5 t/s (+5.4%)**, bf16 0.381 -> 0.043 GB,
+everything else byte-identical.
+
+**Then the gate refused it.** Compared against the original pack's reference logits:
+
+| metric | value | bar |
+|---|---|---|
+| Mean KLD | **0.028168 +/- 0.001222** | <= 0.0272 |
+| same top token | **94.284 +/- 0.296 %** | >= 98 % |
+
+Both fail. KLD fails by a hair and is only ~4x the card's own 0.0072 reproducibility, so it is not a
+decisive signal - but top-1 at 94.3% is not subtle: 5.7% of tokens change. For at most +5.4% of
+roofline that this card cannot measure anyway, the trade is refused. The pack stays a candidate for
+the rented lane; the published combo keeps the original pack.
+
+This is the protocol doing its job: the change that looked like the safe one from the byte count is
+the one the quality gate stops.

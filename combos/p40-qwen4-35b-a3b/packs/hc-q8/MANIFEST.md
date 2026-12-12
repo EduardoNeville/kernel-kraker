@@ -213,3 +213,27 @@ Reproduce: the command in §2, then `sha256sum` the output and compare to §1's 
 single-threaded per row but row-parallel with 16 threads; the bytes are deterministic).
 
 Revert: `rm -rf ~/models/qwen4-35b-a3b-hc-q8/`. The source pack is never modified by this pass.
+
+## Quality gate, run after the manifest was written (2026-12-12)
+
+The pack was compared against the reference logits produced by the **original** Q2_K pack
+(`results/kl-base.bin`, 30 chunks, pinned corpus) on the same card and build:
+
+    llama-perplexity -m <hc-q8 pack> -f ppl-orig.txt -c 4096 -ngl 999 -fa on \
+      -ot per_layer_token_embd=CPU --kl-divergence --kl-divergence-base results/kl-base.bin
+
+| metric | this pack vs original | reference self-noise, same build | protocol bar |
+|---|---|---|---|
+| Mean KLD | **0.028168 +/- 0.001222** | 0.007202 (30 chunks) | <= 0.0272 (`kld_max`) |
+| RMS delta-p | 4.956 +/- 0.210 % | - | - |
+| same top token | **94.284 +/- 0.296 %** | ~100 % (self) | >= 98 % |
+
+**Verdict: not shippable on this evidence.** Both gates fail, by a hair on KLD (0.0282 vs 0.0272, and
+the card's own reproducibility floor is 0.0072, so 0.028 is roughly 4x noise rather than a decisive
+signal) and clearly on top-1 agreement (94.3% against a 98% bar). The speed side of the trade is
++5.4% of *roofline* at best, which this card cannot measure at all.
+
+So the pack stays a candidate for the rented-hardware lane, where the speed gain is measurable and a
+second-quality reference can be built; it is **not** part of the published combo. Keeping it would
+mean shipping a measurable behavioural change in exchange for a speed gain we cannot demonstrate -
+which is the exact trade `docs/PROTOCOL.md` section 6 exists to refuse.
