@@ -12,10 +12,11 @@ committed and pushed before the next step starts. A step with no commit did not 
 | step | what | GPU owner | others |
 |---|---|---|---|
 | 8 | gate verdict -> `bench/expected.json` band, KLD base + determinism self-check, `docs/GATES.md` | `KLD base` agent | `verdict.py` + `GATES.md` agent || 9 | **rig calibration**: `shape.sh --base X --new X` in two independent sessions; if that reads WIN, nothing downstream is measurable | `calibration` agent | `PROTOCOL` rule agent |
-| 10 | geometry bisect: P1 (q2_K nwarps), P2 (q8_0 rows), P3 (q4_K rows) one at a time, per-shape | `bisect` agent | attribution table agent |
-| 11 | bf16 `hc_*` -> q8_0 pack variant (27-pattern pin list), then KLD vs base + end-to-end A/B | `pack` agent (CPU first) | `kld/ab` agent (after) |
-| 12 | publish the combo bundle from `combos/TEMPLATE` + tag | - | 2 agents (README/RESULTS, VERIFY) |
-| 13 | second combo on rented hardware (12-16 GB class) | `rental` agent | cost/queue agent |
+| 10 | **differential instrument**: runtime geometry selector (`KRAKER_MMVQ_GEOM` + `kraker_mmvq_geom_reload`) and a `--ab` mode in `p40-matvec` that alternates both variants inside one process - the only way to resolve <15% on this card | `geometry knob` agent (owns the build) | `matvec --ab` agent (syntax-check only) |
+| 11 | the combined geometry patch judged with the step-10 instrument, then confirmed end-to-end only if the instrument says >= 15% | `geometry judge` agent | attribution agent |
+| 12 | bf16 `hc_*` -> q8_0 pack variant (27-pattern pin list) + KLD vs the step-8 reference | `pack` agent (CPU) | `kld` agent (GPU, after) |
+| 13 | publish the combo bundle from `combos/TEMPLATE` + tag | - | 2 agents (README/RESULTS, VERIFY) |
+| 14 | second combo on rented hardware (12-16 GB class) | `rental` agent | cost/queue agent |
 
 ---
 
