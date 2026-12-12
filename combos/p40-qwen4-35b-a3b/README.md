@@ -48,9 +48,8 @@ read it, so a gate can only pass on a configuration that is also benchmarked. PL
 | perplexity, 30 chunks | 2.8194 +/- 0.0705 | 2.8194 | PASS |
 | KLD vs same build | <= 0.0272 | 0.007202 +/- 0.000663 | PASS |
 
-Corpus sha256 `b18e21d1353cdc194a6e8dda9dfeeec2bf85d2057f826c217b7e59973b8fd8bb` (`bench/expected.json`).
-The 0.0072 is the build against its own reference - CUDA is not bit-deterministic, so KLD sees nothing
-under ~0.02: a sanity check, never an A/B.
+Corpus sha256 `b18e21d1353cdc194a6e8dda9dfeeec2bf85d2057f826c217b7e59973b8fd8bb` (`bench/expected.json`). The 0.0072
+is the build against its own reference: CUDA is not bit-deterministic, so KLD sees nothing under ~0.02 - sanity, not A/B.
 
 ## What this rig can and cannot resolve
 

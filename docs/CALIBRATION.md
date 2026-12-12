@@ -104,3 +104,33 @@ measure", never "the change regressed".
 
 These are floors, not excuses: they decide which instrument to reach for, not that nothing is
 measurable.
+
+## 5. The CUDA path is not bit-deterministic (measured 2026-12-12)
+
+Two identical `llama-perplexity --save-all-logits` runs at `-c 4096 --chunks 1`, same build, same
+corpus, same flags, produced **different logits files**:
+
+    sha256 c4ec290e752b04f24466...   vs   d220c465542184ded794...
+
+and therefore different perplexity on the same chunk (5.9935 vs 5.9513, 0.7% apart). Comparing either
+run against a saved reference gives a **non-zero KLD on identical code**:
+
+| comparison (1 chunk) | Mean KLD |
+|---|---|
+| reference vs identical run 1 | 0.020981 +/- 0.001198 |
+| reference vs identical run 2 | 0.020359 +/- 0.001188 |
+
+So the kernel path's own reproducibility floor is ~0.02 at one chunk and ~0.007 at thirty (the gate's
+`kld_max` of 0.0272 comes from the thirty-chunk number). Two consequences:
+
+- **`kld_max` is a coarse gate.** Anything below ~0.03 at thirty chunks is indistinguishable from the
+  card's own reproducibility, so KLD cannot referee a 5% kernel change - which is the same conclusion
+  the per-shape instrument reached from the other direction (section 2).
+- **No claim of bit-identity at 4k context is admissible.** At `-c 64` (the golden-check workload) two
+  runs did hash identically, which is why `results/golden.json` is stable; that stability does not
+  generalise to the 4096-context path, and the golden check must not be quoted as a bit-identity proof
+  for the model at large.
+
+Where the non-determinism comes from is not established. The candidates are reduction order in the
+split-k GEMMs/MMVQ and atomics in the quantised dot products; separating them needs a run with
+`GGML_CUDA_DISABLE_GRAPH`/fixed split-k, which has not been done.
