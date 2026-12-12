@@ -9,5 +9,10 @@ build/
 # machine-readable ledger in results/raw/ IS the record and is committed.
 results/gate-*.log
 
+# KLD reference logits: ~0.6 GB per chunk, 1.8 GB for three. Regenerate with
+# bench/gate.sh --write-kl-base --chunks 3; never commit them.
+results/kl-base*
+results/*-logits*
+
 # Anything a sweep drops here
 /results/tmp/

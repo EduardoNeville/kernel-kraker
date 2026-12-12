@@ -4,6 +4,20 @@ One entry per step, newest last. Each entry states what was done, what it measur
 in the docs, and what is now unblocked. Measurements carry the card fingerprint; anything without one
 is labelled as an external reference, not ours.
 
+Each step is run by a small swarm with disjoint file ownership and exactly one GPU owner, then
+committed and pushed before the next step starts. A step with no commit did not happen.
+
+## Queue (in order, each ends in a commit)
+
+| step | what | GPU owner | others |
+|---|---|---|---|
+| 8 | gate verdict -> `bench/expected.json` band, KLD base + determinism self-check, `docs/GATES.md` | `KLD base` agent | `verdict.py` + `GATES.md` agent |
+| 9 | **rig calibration**: `shape.sh --base X --new X` in two independent sessions; if that reads WIN, nothing downstream is measurable | `calibration` agent | `PROTOCOL` rule agent |
+| 10 | geometry bisect: P1 (q2_K nwarps), P2 (q8_0 rows), P3 (q4_K rows) one at a time, per-shape | `bisect` agent | attribution table agent |
+| 11 | bf16 `hc_*` -> q8_0 pack variant (27-pattern pin list), then KLD vs base + end-to-end A/B | `pack` agent (CPU first) | `kld/ab` agent (after) |
+| 12 | publish the combo bundle from `combos/TEMPLATE` + tag | - | 2 agents (README/RESULTS, VERIFY) |
+| 13 | second combo on rented hardware (12-16 GB class) | `rental` agent | cost/queue agent |
+
 ---
 
 ## 2026-12-12 - step 0: programme setup, research, matrix
