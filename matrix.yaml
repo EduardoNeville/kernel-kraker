@@ -22,7 +22,8 @@ combos:
     tps: 28.3
     pct_roofline: 34.9
     tps_pp512: 695.9
-    status: baseline
+    status: published
+    release: p40-qwen4-35b-a3b-2026-12-12
     notes: >
       Header verified locally (3 shards, 882 tensors): 40 layers, 256 experts top-8, ctx 1048576,
       arch qwen4exp (already in our fork, no merge needed to load). Active bytes/token 3.093 GB:
