@@ -273,3 +273,50 @@ Two operational consequences, both now in `docs/CALIBRATION.md`:
 
 `results/calibration-2026-12-12.md` holds the raw numbers. Nothing was added to `matrix.yaml`: no
 treatment has been measured yet.
+
+## 2026-12-12 - step 10: a differential instrument, and the finding that redirects the lane
+
+Swarm: one agent built the runtime geometry selector, one wrote the in-process A/B mode.
+
+**Built and verified.** `KRAKER_MMVQ_GEOM` (0 default) plus `kraker_mmvq_geom_reload()`, declared in
+`ggml/src/ggml-cuda/kraker-geom.h`. The geometry is baked into each kernel's `__launch_bounds__`,
+shared arrays and accumulator count, so it cannot vary inside a kernel - the value only chooses which
+instantiation the host launches. `0` (and unset, and out-of-range) is the shipping path.
+
+Correctness, which is the only thing that had to be true:
+
+| setting | MUL_MAT op suite | logs |
+|---|---|---|
+| `KRAKER_MMVQ_GEOM=0` | 2856/2856 passed | |
+| `KRAKER_MMVQ_GEOM=2` | 2856/2856 passed | **diff of the two sorted logs: 0 lines** |
+
+`p40-matvec --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [iters]` measures both variants in one
+process: warm-up per arm, alternating order (`A,B` / `B,A`), score = median of per-round ratios, and it
+refuses to run (exit 2) if the symbol is not linkable rather than timing one kernel twice.
+
+**Then the instrument measured itself. Same geometry on both arms, true ratio 1.000:**
+
+| condition | median B/A | IQR | verdict |
+|---|---|---|---|
+| 12 rounds, 250 W | 1.064 | 0.122 | UNMEASURABLE, resolves >= 12.2% |
+| 12 rounds, **150 W** | 0.933 | 0.075 | UNMEASURABLE, resolves >= 7.5% |
+| 40 rounds, 150 W, q8_0 2048x2048 | 1.029 | 0.159 | UNMEASURABLE, >= 15.9% |
+| 40 rounds, 150 W, q2_K 2048x512 | 1.022 | 0.240 | UNMEASURABLE, >= 24.0% |
+
+Per-run spread is 28-55% regardless. Median converges toward 1.00 with more rounds, but the IQR does
+not, because the distribution is heavy-tailed - 40 rounds is no better than 12. **Lowering the power
+cap to 150 W is the single biggest lever** (12.2% -> 7.5% at 12 rounds), which is consistent with the
+88 C burn-in: less heat, less thermal-clock oscillation. The cap was restored to 250 W afterwards.
+
+**Decision, and it is the program's own rule being applied to itself.** Pascal has no clock lock, this
+card's per-invocation variance is 35-55%, and no amount of sampling or pairing fixes it. So:
+
+- the **P40 lane** keeps stages 0-3: feasibility, roofline, config sweep, gates, bundle, publish. All
+  of those it does well and none of them need 5% resolution;
+- the **kernel micro-optimisation lane moves to rented hardware with lockable clocks** (step 14),
+  where `nvidia-smi -lgc` works and the same instrument can resolve a few percent;
+- any change that is *predicted* at >= 15% end-to-end can still be judged here, which is exactly the
+  band the P40 fork's own wins (10-60%) lived in.
+
+The instrument is kept in the combo repo rather than only in the fork:
+`combos/p40-qwen4-35b-a3b/patches/tools/measurement-instrument.patch` and `kraker-geom.h`.

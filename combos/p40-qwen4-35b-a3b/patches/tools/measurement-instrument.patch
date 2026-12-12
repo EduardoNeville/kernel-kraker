@@ -1,0 +1,494 @@
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index bbe54f2fb..e669b0496 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -5,6 +5,7 @@
+ #include "vecdotq.cuh"
+ #include "vecdotq-p100.cuh"
+ #include "active-tokens.cuh"
++#include "kraker-geom.h"
+ 
+ #include <cstdint>
+ #include <algorithm>
+@@ -304,7 +305,7 @@ static constexpr __host__ __device__ int p100_leg_nwarps1(ggml_type type, bool s
+         default:               return 2; // q4_1, q8_0: measured best at the default
+     }
+ }
+-static constexpr __host__ __device__ int p100_leg_rows1(ggml_type type, bool small_m) {
++static constexpr __host__ __device__ int p100_leg_rows1(ggml_type type, bool small_m, int kraker_geom) {
+ #if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610
+     // Rows per block. Two for the 32-value types; four for q6_K and the i-quants, which lean on
+     // sharing one staged activation across more rows: at K=5120 M=17408 one column, iq2_s
+@@ -314,8 +315,12 @@ static constexpr __host__ __device__ int p100_leg_rows1(ggml_type type, bool sma
+     // want blocks spread over the 30 SMs more than a deeper K walk; one row would fix them and
+     // cost 7.6% on the 17408-row shapes that dominate a pass, so rows stay at the large-shape
+     // optimum and the small shape pays (p40-docs/FINDINGS.md).
+-    return p100_leg_type(type) ? 2 : 4;
++    // kraker-geom.h variant 2, measurement only: do not ignore the small-row flag for the
++    // 32-value types -- four rows halve the per-thread prologue, the barrier and the activation
++    // re-read per weight byte on a short K row.
++    return p100_leg_type(type) ? (kraker_geom >= 2 && small_m ? 4 : 2) : 4;
+ #endif
++    GGML_UNUSED(kraker_geom);
+     switch (type) {
+         case GGML_TYPE_Q4_0:
+         case GGML_TYPE_Q5_0:
+@@ -692,7 +697,18 @@ static constexpr __host__ __device__ bool p100_kq23_type(ggml_type type) {
+     return type == GGML_TYPE_Q2_K || type == GGML_TYPE_Q3_K;
+ }
+ #define P100_KQ23_ROWS 4
+-static constexpr __host__ __device__ int p100_kq23_nwarps1(bool small_m) { return small_m ? 4 : 1; }
++static constexpr __host__ __device__ int p100_kq23_nwarps1(bool small_m, int kraker_geom) {
++#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610
++    // kraker-geom.h variant 1, measurement only: at K=2048 a row is 8 blocks of 4 per warp-trip,
++    // so two warps already cover it exactly and warps 2 and 3 of a four-warp block start past the
++    // end of the row (the K loop guard) and are idle for the whole block.
++    if (small_m && kraker_geom >= 1) {
++        return 2;
++    }
++#endif
++    GGML_UNUSED(kraker_geom);
++    return small_m ? 4 : 1;
++}
+ // rows: q2_K's activation is 3.4x its weight bytes, so 4 rows share each staged copy; q3_K
+ // (2.6x, and more registers) measured best at 2
+ static constexpr __host__ __device__ int p100_kq23_rows1(ggml_type type, bool small_m) {
+@@ -700,12 +716,12 @@ static constexpr __host__ __device__ int p100_kq23_rows1(ggml_type type, bool sm
+ }
+ #endif
+ 
+-static constexpr __host__ __device__ int calc_nwarps(ggml_type type, int ncols_dst, mmvq_parameter_table_id table_id, bool small_k = false, bool halve_iters = false) {
++static constexpr __host__ __device__ int calc_nwarps(ggml_type type, int ncols_dst, mmvq_parameter_table_id table_id, bool small_k = false, bool halve_iters = false, int kraker_geom = 0) {
+ #ifdef GGML_CUDA_MMVQ_PASCAL
+     if (table_id == MMVQ_PARAMETERS_GENERIC) {
+         if (ncols_dst == 1) {
+             if (p100_kq23_type(type)) {
+-                return p100_kq23_nwarps1(small_k);
++                return p100_kq23_nwarps1(small_k, kraker_geom);
+             }
+             if (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K) {
+                 return small_k ? 4 : P100_KQ45_NWARPS; // small_k: few rows, see the dispatch
+@@ -859,7 +875,7 @@ static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
+     }
+ }
+ 
+-static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int ncols_dst, int table_id, bool small_k = false, int nwarps = 1) {
++static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int ncols_dst, int table_id, bool small_k = false, int nwarps = 1, int kraker_geom = 0) {
+     if (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_GCN || table_id == MMVQ_PARAMETERS_TURING || table_id == MMVQ_PARAMETERS_GB10) {
+         switch (ncols_dst) {
+             case 1:
+@@ -870,9 +886,17 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+                 // q4_K/q5_K: the q8_1 activation is 2x/1.6x the weight bytes; more rows share each
+                 // copy and its unpack (the shared-load count per weight byte is what bounds them)
+                 if (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K) {
++#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610
++                    // kraker-geom.h variant 2, measurement only: 8 blocks per row over 4 warps is
++                    // one trip per warp, so eight rows give each thread twice the weight bytes for
++                    // the same prologue and barrier and halve the activation re-read.
++                    if (small_k && kraker_geom >= 2) {
++                        return 8;
++                    }
++#endif
+                     return small_k ? 4 : P100_KQ45_ROWS;
+                 }
+-                return p100_leg_rows1(type, small_k);
++                return p100_leg_rows1(type, small_k, kraker_geom);
+ #else
+                 if (small_k) {
+                     return nwarps;
+@@ -903,8 +927,11 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+     return 1;
+ }
+ 
+-template <ggml_type type, int ncols_dst, bool has_fusion, bool small_k = false, bool halve_iters = false>
+-__launch_bounds__(calc_nwarps(type, ncols_dst, get_device_table_id(), small_k, halve_iters)*ggml_cuda_get_physical_warp_size(), 1)
++// kraker_geom: measurement-only geometry variant (kraker-geom.h). It stays a template parameter
++// because the geometry sizes __launch_bounds__, the staged shared arrays and the accumulators, so
++// it has to be compile-time; the cached runtime value only picks the instantiation on the host.
++template <ggml_type type, int ncols_dst, bool has_fusion, bool small_k = false, bool halve_iters = false, int kraker_geom = 0>
++__launch_bounds__(calc_nwarps(type, ncols_dst, get_device_table_id(), small_k, halve_iters, kraker_geom)*ggml_cuda_get_physical_warp_size(), 1)
+ static __global__ void mul_mat_vec_q(
+         const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion, float * dst_ptr,
+         const uint32_t ncols_x, const uint3 nchannels_y, const uint32_t nrows_x, const uint32_t stride_row_x, const uint32_t stride_col_y,
+@@ -921,8 +948,8 @@ static __global__ void mul_mat_vec_q(
+     constexpr int qi  = ggml_cuda_type_traits<type>::qi;
+     constexpr int vdr = get_vdr_mmvq(type);
+     constexpr mmvq_parameter_table_id table_id = get_device_table_id();
+-    constexpr int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters);
+-    constexpr int rows_per_cuda_block = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps);
++    constexpr int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters, kraker_geom);
++    constexpr int rows_per_cuda_block = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps, kraker_geom);
+     // Give each warp its own output rows and let every warp walk the whole of K, instead of the
+     // warps splitting K and sharing every row. The activation is re-read by every block of the
+     // grid, so letting a block cover more rows divides that traffic -- and doing it this way keeps
+@@ -1655,16 +1682,17 @@ static __global__ void mul_mat_vec_q_moe(
+ template<ggml_type type>
+ static std::pair<dim3, dim3> calc_launch_params(
+         const int ncols_dst, const int nrows_x, const int nchannels_dst, const int nsamples_or_ntokens,
+-        const int warp_size, const mmvq_parameter_table_id table_id, const bool small_k = false, const bool halve_iters = false) {
+-    const int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters);
+-    const int rpb = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps);
++        const int warp_size, const mmvq_parameter_table_id table_id, const bool small_k = false, const bool halve_iters = false,
++        const int kraker_geom = 0) {
++    const int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters, kraker_geom);
++    const int rpb = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps, kraker_geom);
+     const int64_t nblocks = (nrows_x + rpb - 1) / rpb;
+     const dim3 block_nums(nblocks, nchannels_dst, nsamples_or_ntokens);
+     const dim3 block_dims(warp_size, nwarps, 1);
+     return {block_nums, block_dims};
+ }
+ 
+-template<ggml_type type, int c_ncols_dst, bool small_k = false, bool halve_iters = false>
++template<ggml_type type, int c_ncols_dst, bool small_k = false, bool halve_iters = false, int kraker_geom = 0>
+ static void mul_mat_vec_q_switch_fusion(
+         const void * vx, const void * vy, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, float * dst,
+         const uint32_t ncols_x, const uint3 nchannels_y, const uint32_t nrows_x, const uint32_t stride_row_x, const uint32_t stride_col_y,
+@@ -1679,7 +1707,7 @@ static void mul_mat_vec_q_switch_fusion(
+     if constexpr (c_ncols_dst == 1) {
+         if (has_fusion) {
+             const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
+-            ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, true, small_k, halve_iters>, launch_params,
++            ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, true, small_k, halve_iters, kraker_geom>, launch_params,
+                  vx, vy, ids, fusion, dst, ncols_x, nchannels_y, nrows_x, stride_row_x, stride_col_y, stride_col_dst,
+                  channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
+                  sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
+@@ -1690,7 +1718,7 @@ static void mul_mat_vec_q_switch_fusion(
+     GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst=1");
+ 
+     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
+-    ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters>, launch_params,
++    ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, kraker_geom>, launch_params,
+         vx, vy, ids, fusion, dst, ncols_x, nchannels_y, nrows_x, stride_row_x, stride_col_y, stride_col_dst,
+         channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
+         sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
+@@ -1872,8 +1900,9 @@ static void mul_mat_vec_q_switch_ncols_dst(
+             static constexpr int c_ncols_dst = 1;
+ 
+             // Tag types keep the flags compile-time, so __launch_bounds__ matches what is launched.
+-            const auto launch = [&](auto small_k_tag, auto halve_iters_tag) {
++            const auto launch = [&](auto small_k_tag, auto halve_iters_tag, auto kraker_geom_tag) {
+                 constexpr bool c_small_k = decltype(small_k_tag)::value;
++                constexpr int  c_kraker_geom = decltype(kraker_geom_tag)::value;
+                 // Types the table does not promote would compile a second, identical kernel.
+                 constexpr bool c_promoted =
+                     calc_nwarps(type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
+@@ -1882,20 +1911,42 @@ static void mul_mat_vec_q_switch_ncols_dst(
+                 constexpr bool c_halve_iters = decltype(halve_iters_tag)::value && c_promoted;
+ 
+                 const std::pair<dim3, dim3> dims = calc_launch_params<type>(c_ncols_dst, nrows_x, nchannels_dst + (fusion.shared_up != nullptr),
+-                                                                              nsamples_dst, warp_size, table_id, c_small_k, c_halve_iters);
+-                mul_mat_vec_q_switch_fusion<type, c_ncols_dst, c_small_k, c_halve_iters>(
++                                                                              nsamples_dst, warp_size, table_id, c_small_k, c_halve_iters, c_kraker_geom);
++                mul_mat_vec_q_switch_fusion<type, c_ncols_dst, c_small_k, c_halve_iters, c_kraker_geom>(
+                     vx, vy, ids, fusion, dst, ncols_x, nchannels_y_fd, (uint32_t) nrows_x, stride_row_x, stride_col_y, stride_col_dst,
+                     channel_ratio_fd, stride_channel_x, stride_channel_y, stride_channel_dst, sample_ratio_fd,
+                     stride_sample_x, stride_sample_y, stride_sample_dst, dims.first, dims.second, 0, ids_stride,
+                     stream);
+             };
+ 
++            // kraker-geom.h (measurement only): the highest geometry variant this type has on the
++            // small_k path -- 1 for q2_K/q3_K, 2 for the 32-value types and q4_K/q5_K, 0 for the
++            // rest. One arm per affected type, so one extra kernel each; a non-sm_61 build
++            // instantiates exactly what it did before.
++            constexpr int c_kraker_max_geom =
++#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610 && defined(GGML_CUDA_MMVQ_PASCAL)
++                p100_kq23_type(type) ? 1 : (p100_leg_type(type) || type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K) ? 2 : 0;
++#else
++                0;
++#endif
++            const auto launch_small_k = [&](auto halve_iters_tag) {
++#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610 && defined(GGML_CUDA_MMVQ_PASCAL)
++                if constexpr (c_kraker_max_geom > 0) {
++                    if (kraker_mmvq_geom() >= c_kraker_max_geom) {
++                        launch(std::true_type{}, halve_iters_tag, std::integral_constant<int, c_kraker_max_geom>{});
++                        return;
++                    }
++                }
++#endif
++                launch(std::true_type{}, halve_iters_tag, std::integral_constant<int, 0>{});
++            };
++
+             if (should_use_small_k(c_ncols_dst)) {
+-                launch(std::true_type{},  std::false_type{});
++                launch_small_k(std::false_type{});
+             } else if (should_halve_iters()) {
+-                launch(std::false_type{}, std::true_type{});
++                launch(std::false_type{}, std::true_type{},  std::integral_constant<int, 0>{});
+             } else {
+-                launch(std::false_type{}, std::false_type{});
++                launch(std::false_type{}, std::false_type{}, std::integral_constant<int, 0>{});
+             }
+         } break;
+         case 2: mul_mat_vec_q_launch_multi_n(std::integral_constant<int, 2>{}); break;
+diff --git a/tools/p40-matvec/matvec.cpp b/tools/p40-matvec/matvec.cpp
+index b71974c08..3998d3ede 100644
+--- a/tools/p40-matvec/matvec.cpp
++++ b/tools/p40-matvec/matvec.cpp
+@@ -3,19 +3,37 @@
+ //   ./matvec <type> <K> <M> <ncols> [iters]
+ //   e.g. ./matvec q4_K 5120 17408 1
+ //
++//   ./matvec --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]
++//   e.g. ./matvec --ab 0 2 q8_0 2048 2048 1 40
++//
+ // Prints microseconds per call and the effective GB/s of the weight stream, so the number can be
+ // compared directly against the card's streaming ceiling (253 GB/s measured, see
+ // p40-docs/FINDINGS.md). Built against the same tree as the binaries it is compared with.
++//
++// --ab times two runtime mmvq geometries against each other *inside one process*: it sets
++// KRAKER_MMVQ_GEOM, calls kraker_mmvq_geom_reload(), and alternates A,B / B,A over the rounds so
++// any residual drift cancels. Per-invocation variance on this card is 25-46%
++// (results/calibration-2026-12-12.md), so an across-process A/B cannot resolve a 5-10% change;
++// in one process both arms see the same card state. The verdict is the median per-round ratio.
+ #include "ggml.h"
+ #include "ggml-alloc.h"
+ #include "ggml-backend.h"
+ 
++#include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <string>
+ #include <vector>
+ 
++// From ggml/src/ggml-cuda/kraker-geom.h (re-reads KRAKER_MMVQ_GEOM in a live process). Weak so a
++// build without the selector still links: --ab then refuses to run instead of timing one kernel
++// twice and reporting a beautiful TIE. It must be linked, not dlopen'd: ggml_backend_load_all()
++// opens the backend with RTLD_LOCAL (ggml-backend-dl.cpp:35), so add -L build/bin -lggml-cuda.
++extern "C" void kraker_mmvq_geom_reload(void) __attribute__((weak));
++
+ static ggml_type type_by_name(const char * s) {
+     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
+         if (strcmp(ggml_type_name((ggml_type) i), s) == 0) return (ggml_type) i;
+@@ -23,31 +41,31 @@ static ggml_type type_by_name(const char * s) {
+     return GGML_TYPE_COUNT;
+ }
+ 
+-int main(int argc, char ** argv) {
+-    if (argc < 5) {
+-        fprintf(stderr, "usage: %s <type> <K> <M> <ncols> [iters]\n", argv[0]);
+-        return 2;
+-    }
+-    const ggml_type type = type_by_name(argv[1]);
+-    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[1]); return 2; }
+-    const int64_t K = atoll(argv[2]), M = atoll(argv[3]), ncols = atoll(argv[4]);
+-    const int iters = argc > 5 ? atoi(argv[5]) : 50;
++// One shape, allocated once: both modes and both arms time this exact graph.
++struct bench {
++    ggml_backend_t backend = nullptr;
++    ggml_context * ctx     = nullptr;
++    ggml_gallocr_t alloc   = nullptr;
++    ggml_cgraph  * gf      = nullptr;
++    double         gb      = 0.0; // weight bytes streamed per call
++};
+ 
++static bool bench_init(bench & h, ggml_type type, int64_t K, int64_t M, int64_t ncols) {
+     ggml_backend_load_all();
+     ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+-    if (!dev) { fprintf(stderr, "no GPU backend\n"); return 1; }
+-    ggml_backend_t backend = ggml_backend_dev_init(dev, nullptr);
++    if (!dev) { fprintf(stderr, "no GPU backend\n"); return false; }
++    h.backend = ggml_backend_dev_init(dev, nullptr);
+ 
+     struct ggml_init_params ip = { 512ull << 20, nullptr, true }; // no_alloc: the graph allocator puts tensors on the device
+-    ggml_context * ctx = ggml_init(ip);
+-    ggml_tensor * a = ggml_new_tensor_2d(ctx, type, K, M);
+-    ggml_tensor * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, ncols);
+-    ggml_tensor * c = ggml_mul_mat(ctx, a, b);
+-    ggml_cgraph * gf = ggml_new_graph(ctx);
+-    ggml_build_forward_expand(gf, c);
++    h.ctx = ggml_init(ip);
++    ggml_tensor * a = ggml_new_tensor_2d(h.ctx, type, K, M);
++    ggml_tensor * b = ggml_new_tensor_2d(h.ctx, GGML_TYPE_F32, K, ncols);
++    ggml_tensor * c = ggml_mul_mat(h.ctx, a, b);
++    h.gf = ggml_new_graph(h.ctx);
++    ggml_build_forward_expand(h.gf, c);
+ 
+-    ggml_gallocr_t alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
+-    if (!ggml_gallocr_alloc_graph(alloc, gf)) { fprintf(stderr, "alloc failed\n"); return 1; }
++    h.alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(h.backend));
++    if (!ggml_gallocr_alloc_graph(h.alloc, h.gf)) { fprintf(stderr, "alloc failed\n"); return false; }
+ 
+     // Fill with a non-zero pattern: zero weights would let the dequant short-circuit nothing,
+     // but they do change the fp32 multiply inputs, so keep values ordinary.
+@@ -58,21 +76,168 @@ int main(int argc, char ** argv) {
+     std::vector<float> bbuf(K*ncols, 0.01f);
+     ggml_backend_tensor_set(b, bbuf.data(), 0, bbuf.size()*sizeof(float));
+ 
+-    for (int i = 0; i < 5; ++i) ggml_backend_graph_compute(backend, gf);
+-    ggml_backend_synchronize(backend);
++    h.gb = (double) ggml_nbytes(a) / 1e9;
++    return true;
++}
++
++static void bench_free(bench & h) {
++    if (h.alloc) ggml_gallocr_free(h.alloc);
++    if (h.ctx) ggml_free(h.ctx);
++    if (h.backend) ggml_backend_free(h.backend);
++}
+ 
++// Microseconds per call over `iters` calls.
++static double bench_us(bench & h, int iters) {
+     auto t0 = std::chrono::steady_clock::now();
+-    for (int i = 0; i < iters; ++i) ggml_backend_graph_compute(backend, gf);
+-    ggml_backend_synchronize(backend);
++    for (int i = 0; i < iters; ++i) ggml_backend_graph_compute(h.backend, h.gf);
++    ggml_backend_synchronize(h.backend);
+     auto t1 = std::chrono::steady_clock::now();
++    return std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
++}
++
++static double bench_gbs(bench & h, int iters) {
++    return h.gb * 1e6 / bench_us(h, iters);
++}
++
++// Sorts in place; the caller keeps the sorted copy for the quantiles.
++static double median(std::vector<double> v) {
++    std::sort(v.begin(), v.end());
++    const size_t n = v.size();
++    return n % 2 ? v[n/2] : 0.5*(v[n/2 - 1] + v[n/2]);
++}
++
++// Nearest-rank quantile of an ascending vector.
++static double quantile(const std::vector<double> & sorted, double p) {
++    const size_t i = (size_t) std::lround(p*(sorted.size() - 1));
++    return sorted[i];
++}
++
++static void set_geom(int geom) {
++    char buf[16];
++    snprintf(buf, sizeof buf, "%d", geom);
++    setenv("KRAKER_MMVQ_GEOM", buf, 1);
++    kraker_mmvq_geom_reload();
++}
++
++static void print_spread(const char * label, const std::vector<double> & v) {
++    const double med = median(v);
++    const double lo = *std::min_element(v.begin(), v.end());
++    const double hi = *std::max_element(v.begin(), v.end());
++    printf("%-9s median %7.1f  min %7.1f  max %7.1f  spread %5.1f%%\n",
++           label, med, lo, hi, 100*(hi - lo)/med);
++}
++
++static int run_ab(int argc, char ** argv) {
++    if (argc < 9) {
++        fprintf(stderr, "usage: %s --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]\n", argv[0]);
++        return 2;
++    }
++    const int geomA = atoi(argv[2]);
++    const int geomB = atoi(argv[3]);
++    const ggml_type type = type_by_name(argv[4]);
++    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[4]); return 2; }
++    const int64_t K = atoll(argv[5]), M = atoll(argv[6]), ncols = atoll(argv[7]);
++    const int rounds = atoi(argv[8]);
++    const int iters = argc > 9 ? atoi(argv[9]) : 50;
++    if (rounds < 1 || iters < 1) { fprintf(stderr, "rounds and itersPerSample must be >= 1\n"); return 2; }
++
++    if (!kraker_mmvq_geom_reload) {
++        fprintf(stderr,
++                "%s: --ab needs kraker_mmvq_geom_reload, which this binary did not link.\n"
++                "  Link the backend explicitly: -L build/bin -lggml-cuda (the backend dlopen is\n"
++                "  RTLD_LOCAL, so it cannot satisfy the symbol by itself). Without it both arms run\n"
++                "  the same kernel and the TIE would mean nothing.\n", argv[0]);
++        return 2;
++    }
++    if (geomA == geomB) fprintf(stderr, "warning: geomA == geomB, this run can only calibrate the rig\n");
++
++    bench h;
++    if (!bench_init(h, type, K, M, ncols)) return 1;
++
++    // Warm up before any timing: a cold card measures the clock ramp, not the kernel. Time-boxed
++    // (>= 1 s, >= 200 calls) rather than a fixed count, because a 4 MB decode shape needs orders of
++    // magnitude more calls than a 50 MB one to reach the same seconds of burn-in.
++    {
++        const double us1 = bench_us(h, 20);
++        const int warmup = (int) std::min(100000.0, std::max(200.0, 1e6/us1));
++        set_geom(geomA); bench_us(h, warmup);
++        set_geom(geomB); bench_us(h, warmup);
++        printf("warmup %d calls per arm\n", warmup);
++    }
++
++    printf("geom %d vs %d  %-6s K=%-5lld M=%-5lld n=%-2lld  %d rounds x %d iters  (%.4f GB/call)\n",
++           geomA, geomB, argv[4], (long long) K, (long long) M, (long long) ncols, rounds, iters, h.gb);
++    printf("%5s  %-4s %9s %9s %7s\n", "round", "order", "A GB/s", "B GB/s", "B/A");
++
++    std::vector<double> ga_all, gb_all, ratio;
++    for (int r = 0; r < rounds; ++r) {
++        double ga, gb;
++        const bool ab = (r % 2) == 0; // swap the order every other round so drift cancels
++        if (ab) {
++            set_geom(geomA); ga = bench_gbs(h, iters);
++            set_geom(geomB); gb = bench_gbs(h, iters);
++        } else {
++            set_geom(geomB); gb = bench_gbs(h, iters);
++            set_geom(geomA); ga = bench_gbs(h, iters);
++        }
++        ga_all.push_back(ga);
++        gb_all.push_back(gb);
++        ratio.push_back(gb/ga);
++        printf("%5d  %-4s %9.1f %9.1f %7.3f\n", r + 1, ab ? "A,B" : "B,A", ga, gb, gb/ga);
++    }
++
++    std::vector<double> rs = ratio;
++    std::sort(rs.begin(), rs.end());
++    const double med = median(rs);
++    const double mn = rs.front(), mx = rs.back();
++    const double iqr = quantile(rs, 0.75) - quantile(rs, 0.25);
++
++    printf("\nB/A       median %7.3f  min %7.3f  max %7.3f  IQR %5.3f  spread %5.1f%%\n",
++           med, mn, mx, iqr, 100*(mx - mn)/med);
++    print_spread("A GB/s", ga_all);
++    print_spread("B GB/s", gb_all);
++
++    // A ratio distribution wider than the 5% band decides nothing: that is UNMEASURABLE, not a
++    // TIE. Inside the band WIN/LOSS are the band itself, and anything in +/-5% is a TIE.
++    const char * verdict;
++    if (iqr >= 0.05)                      verdict = "UNMEASURABLE";
++    else if (med >= 1.05)                 verdict = "WIN";
++    else if (med <= 0.95)                 verdict = "LOSS";
++    else                                  verdict = "TIE";
++
++    const double floor_pct = 100*std::max(0.05, iqr);
++    printf("%s: median B/A %.3f (IQR %.3f) - this run could only resolve effects >= %.1f%%",
++           verdict, med, iqr, floor_pct);
++    if (verdict[0] == 'T') printf("; a TIE on identical variants is the expected calibration result, not evidence of no effect");
++    printf("\n");
++
++    bench_free(h);
++    return 0;
++}
++
++int main(int argc, char ** argv) {
++    if (argc > 1 && strcmp(argv[1], "--ab") == 0) return run_ab(argc, argv);
++
++    if (argc < 5) {
++        fprintf(stderr, "usage: %s <type> <K> <M> <ncols> [iters]\n", argv[0]);
++        fprintf(stderr, "       %s --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]\n", argv[0]);
++        return 2;
++    }
++    const ggml_type type = type_by_name(argv[1]);
++    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[1]); return 2; }
++    const int64_t K = atoll(argv[2]), M = atoll(argv[3]), ncols = atoll(argv[4]);
++    const int iters = argc > 5 ? atoi(argv[5]) : 50;
++
++    bench h;
++    if (!bench_init(h, type, K, M, ncols)) return 1;
++
++    for (int i = 0; i < 5; ++i) ggml_backend_graph_compute(h.backend, h.gf);
++    ggml_backend_synchronize(h.backend);
+ 
+-    const double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
+-    const double gb = (double) ggml_nbytes(a) / 1e9;
++    const double us = bench_us(h, iters);
+     printf("%-8s K=%-6lld M=%-6lld n=%-2lld  %9.2f us  %6.1f GB/s\n", argv[1], (long long) K, (long long) M,
+-           (long long) ncols, us, gb*1e6/us);
++           (long long) ncols, us, h.gb*1e6/us);
+ 
+-    ggml_gallocr_free(alloc);
+-    ggml_free(ctx);
+-    ggml_backend_free(backend);
++    bench_free(h);
+     return 0;
+ }
