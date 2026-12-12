@@ -154,12 +154,12 @@ overhead-bound:
 |---|---|---|---|
 | 0 | **fix the offload first**: this pack is 27.9 GB, of which 12.1 GB is the PLE table and 2.8 GB is
  token_embd/head; keeping the PLE on host and the experts resident needs a *smaller* expert quant than
- this Q2_K pack, so the sweep decides the pack before any kernel work | the difference between 47% and
- whatever the real floor is | the honest possibility that 38 t/s already *is* near the pack's limit |
+ this Q2_K pack, so the sweep decides the pack before any kernel work | the difference between 35% and
+ whatever the real floor is | the honest possibility that 28 t/s already *is* near the pack's limit |
 | 1 | full GPU residency: IQ3_XXS-class 3.25 bpw (14-16 GB) + PLE table on host + q8_0 KV; no `--n-cpu-moe` | large: removes the PCIe expert stream | shard completeness (ISTA's IQ3_XXS is missing shard 2 as of today) |
 | 2 | whole-graph CUDA graphs for the fixed-width verify step | the fork measured +6.7% on the speculative path after graphs were rejected twice on plain decode | graph capture with the indexer's dynamic selection |
 | 3 | MTP drafting with sampled verification | +13-57% published on other cards | the fork already lost time to a draft head that silently accepted 0/1191 |
-| 4 | one launch per layer for the 8 expert FFNs (fused dispatch, dp4a) | 320 launches -> 40 | per-expert quant types differ; the fused kernel needs a type-major dispatch |
+| 4 | one launch per layer for the 8 expert FFNs (fused dispatch, dp4a) | **already true** - `moe_weighted_reduction_f32` runs 40.6x/token, so the 7 adds are one kernel | none, nothing to do |
 | 5 | GDN recurrence + conv fused, state kept in registers across the 30 layers | removes the #27980 suspect | bitwise state layout, needs the gate |
 | 6 | QSA indexer on sm_61: `turing_mma_available()` currently gates the fast kernel off | 10 passes/token from generic to DP4A | block selection must stay identical or KLD moves |
 | 7 | hyper-connection chain fused (160 small GEMMs/token) | unknown, profile first | newly added upstream, no Pascal baseline |

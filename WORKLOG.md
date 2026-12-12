@@ -156,6 +156,31 @@ Also running: the first correctness gate (`bench/gate.sh`, full op suite then pe
 so a harness timeout cannot kill it. Its verdict and the perplexity band go into `bench/expected.json`
 when it lands.
 
+## 2026-12-12 - step 7: the launch lane is closed (verified, not argued)
+
+A fourth proposal agent checked whether the 7 MoE aggregation adds per layer are still real launches.
+They are not: the matcher `ggml_cuda_match_moe_weighted_reduction` (`ggml-cuda.cu:4453-4531`) has no
+arch gate and no `n_tokens==1` gate, and the qwen4exp graph emits exactly its pattern
+(`llama-graph.cpp:2624` MUL, `:2639-2643` VIEWs, `:2646-2651` ADDs).
+
+The existing nsys trace settles it without a rebuild:
+
+    0.8%  2,600 instances  moe_weighted_reduction_f32  = 40.6 per token  (one per layer)
+
+So the 280 "recoverable" launches from the third proposal do not exist. That removes the entire
+launch-reduction lane from the plan and revises the ceiling:
+
+| item | before this step | now |
+|---|---|---|
+| geometry | 6.3 ms | 6.3 ms |
+| launches | 1.2-1.6 ms | **0, already fused** |
+| bf16 hc re-quant | 0.6-1.25 ms | 0.6-1.25 ms |
+| ceiling | 42 t/s (52% of roofline) | **39-41 t/s (48-50%)**, i.e. +38% over baseline |
+
+What is left of the 2,372 launches is a ~60-node serial chain per layer: Pascal dependency latency,
+not missing fusion. The next lever is the pack (bf16 -> q8_0 on 80 `hc_*` tensors), and it needs the KLD
+base first, which needs the gate to finish.
+
 `combos/p40-qwen4-35b-a3b/docs/PROFILE-2026-12-12.md`. 2,372 kernel launches per token, 23% of wall
 idle, and 59% of GPU time in `mul_mat_vec` at 84-156 GB/s:
 
