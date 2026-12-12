@@ -1,0 +1,12 @@
+$ /home/eduardoneville/pkgs/src/llama.cpp-p40/build/bin/llama-perplexity -m /home/eduardoneville/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf -f /home/eduardoneville/pkgs/src/llama.cpp-p40/p100-handoff/ppl-orig.txt -c 4096 -ngl 999 -fa on -ot per_layer_token_embd=CPU --save-all-logits /home/eduardoneville/research/aird/kernel-kraker/results/kl-base.bin --chunks 3
+0.28.021.606 I cmn          init: llama threadpool init, n_threads = 16
+0.28.381.947 I 
+0.28.383.472 I system_info: n_threads = 16 (n_threads_batch = 16) / 32 | CUDA : ARCHS = 610 | USE_GRAPHS = 1 | FA_QUANTS = all | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.28.383.691 I perplexity: saving all logits to /home/eduardoneville/research/aird/kernel-kraker/results/kl-base.bin
+0.28.383.709 I perplexity: tokenizing the input ..
+0.28.690.612 I perplexity: tokenization took 306.887 ms
+0.28.690.855 I perplexity: calculating perplexity over 3 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+0.42.680.656 I perplexity: 11.61 seconds per pass - ETA 0.57 minutes
+[1]5.9935,[2]4.4854,[3]4.1364,
+1.02.004.198 I Final estimate: PPL = 4.1364 +/- 0.12352
+

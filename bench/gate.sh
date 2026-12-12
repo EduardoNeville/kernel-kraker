@@ -13,7 +13,9 @@
 # gate, never quotable as a speed number (docs/PROTOCOL.md §2).
 #
 #   bench/gate.sh --bin <bindir> --model <shard1.gguf> [--corpus <file>] [--chunks N] \
-#                 [--full] [--fast] [--write-kl-base] [--dry-run]
+#                 [--full] [--fast] [--write-kl-base] [--skip-ops] [--dry-run]
+#   --skip-ops       do not re-run the op suite (use only when the suite already passed on this exact
+#                    build and the logs are still in results/gate-ops.log; the verdict says SKIPPED)
 #   --full           the default; accepted so a caller can say it out loud
 #   --fast           -o MUL_MAT,FLASH_ATTN_EXT only: ~1% of the suite, NOT the gate
 #   --chunks N       perplexity chunks (default: all, which is what the band means)
@@ -46,6 +48,7 @@ while [ $# -gt 0 ]; do
         --full)         FAST=0;            shift ;;
         --fast)         FAST=1;            shift ;;
         --write-kl-base) WRITE_KL=1;       shift ;;
+        --skip-ops)      SKIP_OPS=1;       shift ;;
         --dry-run)      DRY=1;             shift ;;
         -h|--help)      usage; exit 0 ;;
         *)              die "unknown argument: $1 (try --help)" ;;
@@ -105,6 +108,13 @@ runlog() {
     local log=$1; shift
     if [ "$DRY" = 1 ]; then printf '$ %s\n' "$*"; return 0; fi
     mkdir -p "$RESULTS"
+    # Archive any previous log first: a second gate run must never destroy the evidence of the first.
+    # (It did once: a re-run truncated a passing 20,062-case ops log to 376 KB mid-session, and the
+    # verdict had to be taken from the transcript instead.)
+    if [ -s "$log" ]; then
+        mkdir -p "$RESULTS/archive"
+        cp -p "$log" "$RESULTS/archive/$(date -u +%Y%m%dT%H%M%SZ)-$(basename "$log")" 2>/dev/null || true
+    fi
     { printf '$ %s\n' "$*"; "$@" 2>&1; } | tee "$log"
     return "${PIPESTATUS[0]}"
 }
@@ -120,7 +130,10 @@ say "sha256  : $corpus_sha"
     die "corpus drifted: expected $EXP_SHA -- the band belongs to the pinned file, do not gate on this one"
 
 # ---------------------------------------------------------------- 1. op suite
-if [ "$FAST" = 1 ]; then
+if [ "${SKIP_OPS:-0}" = 1 ]; then
+    say "ops     : SKIPPED (--skip-ops), reusing $RESULTS/gate-ops.log"
+    ops_rc=0
+elif [ "$FAST" = 1 ]; then
     say "ops     : FAST -o MUL_MAT,FLASH_ATTN_EXT -- NOT the full suite, never quote this as the gate"
     runlog "$RESULTS/gate-ops.log" "$OPS" test -o MUL_MAT,FLASH_ATTN_EXT; ops_rc=$?
 else
@@ -131,6 +144,8 @@ read -r ops_ok ops_total < <(awk '/[0-9]+\/[0-9]+ tests passed/ {split($1,a,"/")
                                    END {print ok+0, tot+0}' "$RESULTS/gate-ops.log" 2>/dev/null)
 if [ "$DRY" = 1 ]; then
     verdict ops SKIP "dry run"
+elif [ "${SKIP_OPS:-0}" = 1 ]; then
+    verdict ops SKIPPED "--skip-ops: reuse the previous results/gate-ops.log"
 elif [ "$ops_rc" -ne 0 ]; then
     bad ops "test-backend-ops exited $ops_rc (see results/gate-ops.log)"
 elif [ "$FAST" = 0 ] && [ -n "$EXP_OPS_MIN" ] && [ "${ops_total:-0}" -lt "$EXP_OPS_MIN" ]; then

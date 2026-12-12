@@ -11,8 +11,7 @@ committed and pushed before the next step starts. A step with no commit did not 
 
 | step | what | GPU owner | others |
 |---|---|---|---|
-| 8 | gate verdict -> `bench/expected.json` band, KLD base + determinism self-check, `docs/GATES.md` | `KLD base` agent | `verdict.py` + `GATES.md` agent |
-| 9 | **rig calibration**: `shape.sh --base X --new X` in two independent sessions; if that reads WIN, nothing downstream is measurable | `calibration` agent | `PROTOCOL` rule agent |
+| 8 | gate verdict -> `bench/expected.json` band, KLD base + determinism self-check, `docs/GATES.md` | `KLD base` agent | `verdict.py` + `GATES.md` agent || 9 | **rig calibration**: `shape.sh --base X --new X` in two independent sessions; if that reads WIN, nothing downstream is measurable | `calibration` agent | `PROTOCOL` rule agent |
 | 10 | geometry bisect: P1 (q2_K nwarps), P2 (q8_0 rows), P3 (q4_K rows) one at a time, per-shape | `bisect` agent | attribution table agent |
 | 11 | bf16 `hc_*` -> q8_0 pack variant (27-pattern pin list), then KLD vs base + end-to-end A/B | `pack` agent (CPU first) | `kld/ab` agent (after) |
 | 12 | publish the combo bundle from `combos/TEMPLATE` + tag | - | 2 agents (README/RESULTS, VERIFY) |
@@ -206,3 +205,37 @@ idle, and 59% of GPU time in `mul_mat_vec` at 84-156 GB/s:
 
 Budget if the three fixes land: matvec geometry ~6.3 ms, launches up to 7.4 ms, bf16 out of the path
 ~2.5 ms -> ~62 t/s, 77% of roofline. Three proposal agents are working on those in order.
+
+## 2026-12-12 - step 8: the gates became a file, and two defects fell out
+
+Swarm: one KLD/GPU owner, one no-GPU agent writing `bench/verdict.py`, `bench/expected.json` and
+`docs/GATES.md`.
+
+**Results on this build** (`810c9b821` + patch 01):
+
+| gate | number | meaning |
+|---|---|---|
+| ops, full suite | **20062/20062 passed, 0 failed, exit 0** (~59 min, 20k tests, more than the fork's 16.3k) | every op agrees with its reference on one op at a time, with host syncs |
+| perplexity, 30 chunks, pinned corpus | **2.8194** (expected 2.8194 +/- 0.0705) | band = 2.5%, which is `max(2.5% of ppl, 2x stderr=0.0242)`; a 0.5% band would fail bit-identical builds |
+| KLD, same build vs its own reference | **0.007202** | **the CUDA path is not bit-deterministic**: identical command, identical corpus, and the logits still drift enough to read 0.007 |
+
+That last number is the important one. `kld_max` is set to 0.0272 (self + 0.02), so the KLD gate can
+only see damage larger than ~2x the self-noise. The fork's fp16 matvec win was validated at KLD
+0.00354 -> 0.00274, i.e. **below our noise floor** - so for kernel A/B the KLD gate is a coarse
+sanity check, the per-shape instrument is the measurement, and any claim about numerics needs a fixed
+reference run, not a self-comparison.
+
+Two defects found and fixed while doing this:
+
+1. **A second gate run overwrote the first's evidence.** A re-run truncated a passing 20,062-case ops
+   log to 376 KB mid-session; the verdict had to be recovered from the transcript. `runlog()` now
+   copies any existing log to `results/archive/<utc>-<name>.log` before overwriting, and the 30-chunk
+   perplexity log was recovered that way.
+2. **`--chunks` leaked into the wrong gate.** `--chunks 3` (meant for the KLD reference) also ran the
+   perplexity gate on 3 chunks, reading 4.1364 against a 30-chunk band and failing. The KLD base
+   itself was written with all 30 chunks (2.9 GB), which is what the default gate compares against.
+   Rule recorded: do not pass `--chunks` unless deliberately re-baselining, and state the chunk count
+   with any ppl number.
+
+New files: `bench/verdict.py` (parse/write/check + self-test, only writer of `expected.json`),
+`bench/expected.json`, `docs/GATES.md`. `bench/gate.sh` gained `--skip-ops` (reuse the suite log).
