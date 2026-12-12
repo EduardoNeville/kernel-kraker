@@ -67,6 +67,11 @@ Card state drifts. The only trustworthy comparison is A, B, B, A in one session,
 - Any claim below 5% requires >= 3 interleaved repetitions and a reported spread.
 - Absolute t/s is published as a range of same-session runs, with the fingerprint attached.
 
+Whether a ratio is worth calling a result is fixed by `docs/CALIBRATION.md`: the rig's resolution is
+measured on the card, and the verdict vocabulary (WIN / TIE / LOSS / UNMEASURABLE) is defined there
+and not restated here. A pass that starts hot (`pass_cold=false`) is not a bad result but no result:
+the session is **UNMEASURABLE**, written down as such, and never ranked.
+
 ## 4. Workload set (fixed, per combo)
 
 | id | what | why |

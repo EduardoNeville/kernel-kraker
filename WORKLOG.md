@@ -239,3 +239,36 @@ Two defects found and fixed while doing this:
 
 New files: `bench/verdict.py` (parse/write/check + self-test, only writer of `expected.json`),
 `bench/expected.json`, `docs/GATES.md`. `bench/gate.sh` gained `--skip-ops` (reuse the suite log).
+
+## 2026-12-12 - step 9: the rig's resolution, measured (and it is 15%, not 5%)
+
+Swarm: one GPU agent for Part A, one no-GPU agent for the rule (`docs/CALIBRATION.md`). Part A came
+back so bad that I stopped the agent before it spent 40 minutes proving the same thing end-to-end.
+
+Same library on both arms, so every ratio must be 1.000:
+
+| instrument | samples | result |
+|---|---|---|
+| `p40-matvec`, one shape | 13.2, 18.3, 19.0, 19.3 GB/s | **46% spread**, identical code |
+| 0.6 s samples, median of 10, three blocks | 18.30 / 20.30 / 18.00 | 12.8% between blocks |
+| 6 s samples | 17.2, 19.0, 19.6, 21.4 | 24% spread |
+| paired interleaving, median of paired ratios | median **1.058** | 44% spread, i.e. 5.8% pure bias |
+| 150 s burn-in to steady state (88 C), then paired | median **1.038** | 39% spread |
+| end-to-end tg128, same build, two sessions | 26.50 vs 30.14 t/s | **13.7%** |
+
+Three fixes failed and are recorded so nobody repeats them: `nvidia-smi -lgc` is **not supported on
+Pascal**, long samples do not average the variance out, and burn-in leaves the card at 88 C / 1303 MHz
+where it is just as noisy. The card also drives this machine's display, which the fork's FINDINGS had
+already flagged as a token-rate contaminant.
+
+Two operational consequences, both now in `docs/CALIBRATION.md`:
+
+1. **Only changes predicted at >= 15% end-to-end are worth measuring individually.** The geometry
+   proposal's +6..16% predictions straddle that line, so step 10 is a **single combined patch judged
+   end-to-end**, not three separate bisect steps. That is a change to the queue above.
+2. **The cooling gate's target is wrong for this card.** <= 26 C is unreachable after a load (the 600 s
+   timeout expired); the realistic rule is <= 40 C with a ~20 min timeout, and a session that cannot
+   reach it is UNMEASURABLE, not failed.
+
+`results/calibration-2026-12-12.md` holds the raw numbers. Nothing was added to `matrix.yaml`: no
+treatment has been measured yet.
