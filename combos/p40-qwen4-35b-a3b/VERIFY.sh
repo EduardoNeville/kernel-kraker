@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # VERIFY.sh -- does YOUR P40 build behave like the published p40-qwen4-35b-a3b one?
 #   ./VERIFY.sh [MODEL_DIR=... BIN=... ARM=geom] -- defaults: ./models, ./bin, first arm
-# Exit 0 = no mismatch. Exit 1 = no NVIDIA GPU, or a missing/wrong model shard. Measures nothing.
+# Exit 0 = no mismatch; exit 1 = no NVIDIA GPU or a missing/wrong model shard. Measures nothing.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -22,31 +22,29 @@ gpu=$(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,nohea
 say "   GPU: $gpu"
 PROBE_SRC=${PROBE_SRC:-$HOME/pkgs/src/llama.cpp-p40/tools/p40-matvec/probe.cu}
 probe=$([ -x "$REPO/tools/probe.sh" ] && [ -f "$PROBE_SRC" ] && "$REPO/tools/probe.sh" --json 2>/dev/null)
-[ -n "$probe" ] && say "   measured: $probe" ||
-    say "   (no stream-bw measurement: tools/probe.sh needs its .cu source and nvcc)"
+say "   probe: ${probe:-(none: tools/probe.sh needs its .cu source and nvcc)}"
 
 # Published hashes are read from results/raw, never written here: a hardcoded copy would drift.
 rec=$(python3 - "$REPO" "$ARM" <<'PY'
-import glob, json, os, sys
-repo, arm = sys.argv[1], sys.argv[2]
-rows = []
-for f in sorted(glob.glob(repo + "/results/raw/*.jsonl")):
+import glob, json, sys
+
+def load(f):                            # a run killed mid-write leaves a partial last line
     for line in open(f, errors="replace"):
         try:
-            d = json.loads(line)
+            yield json.loads(line)
         except ValueError:
-            continue                     # a run killed mid-write leaves a partial line
-        if d.get("model_sha"):
-            rows.append(d)
+            pass
+
+rows = [d for f in sorted(glob.glob(sys.argv[1] + "/results/raw/*.jsonl")) for d in load(f)
+        if d.get("model_sha")]
 if not rows:
     sys.exit("no ledger line with model_sha under results/raw/")
-last = ([d for d in rows if d.get("arm") == arm] or rows)[-1]
+last = ([d for d in rows if d.get("arm") == sys.argv[2]] or rows)[-1]
 out = [("model", last.get("model")), ("bytes", last.get("model_bytes")),
        ("shards", last.get("model_shards") or 1), ("lib_sha", last.get("lib_sha")),
        ("engine_commit", last.get("engine_commit"))]
 out += [("sha", h.strip()) for h in str(last["model_sha"]).split(",")]
-for k, v in out:
-    print("%s\t%s" % (k, v))
+print("\n".join("%s\t%s" % kv for kv in out))
 PY
 ) || { say "== FAIL no published reference in this bundle (results/raw/*.jsonl)"; exit 1; }
 declare -A R=(); SHAS=()
@@ -76,6 +74,8 @@ if [ -e "$BIN/libggml-cuda.so" ]; then
         warn "libggml-cuda.so $got != published ${R[lib_sha]}: you may run another build, but its numbers are yours, not ours"
 else warn "no $BIN/libggml-cuda.so -- a CPU-only build cannot reproduce this combo"; fi
 
+# The reference fingerprints one tiny workload (1 chunk, -c 64): same logits file, same bytes.
+# It is NOT a bit-identity proof at 4096 context -- two identical runs there already differ (KLD 0.021).
 say "== golden fingerprint"
 GJSON=$REPO/results/golden.json
 [ -f "$HERE/results/golden.json" ] && GJSON=$HERE/results/golden.json
@@ -84,11 +84,29 @@ elif [ "$complete" = 0 ]; then say "   model incomplete -- skipping the golden r
 elif [ ! -x "$HERE/bench/golden.sh" ]; then warn "golden reference present but $HERE/bench/golden.sh is not"
 elif ! out=$("$HERE/bench/golden.sh" 2>/dev/null); then
     warn "golden check did not run (needs $BIN/llama-cli and $BIN/llama-perplexity)"
-elif [ "$out" = "$(cat "$GJSON")" ]; then say "ok   golden tokens and logit hashes match the published build"
-else warn "golden fingerprint differs from $GJSON: the same build and driver should be bit-identical, a different build may not be"; fi
+else
+    verdict=$(GOT=$out python3 - "$GJSON" <<'PY'
+import json, os, sys
+ref, got = json.load(open(sys.argv[1])), json.loads(os.environ["GOT"])
+diff = [k for k in ("combo", "model_shard1_sha256") if ref.get(k) != got.get(k)]
+diff += ["logits." + k for k in ("sha256", "bytes", "corpus_sha256", "c_ctx")
+         if ref.get("logits", {}).get(k) != got.get("logits", {}).get(k)]
+for i, (a, b) in enumerate(zip(ref.get("prompts", []), got.get("prompts", [])), 1):
+    if a.get("sha256") in ("skipped", None) or b.get("sha256") in ("skipped", None):
+        continue      # llama-cli returns no text for this pack: the logits hash is the check
+    if a["sha256"] != b["sha256"]:
+        diff.append("prompt %d" % i)
+print("ok" if not diff else "differs in " + ", ".join(diff))
+PY
+)
+    case $verdict in
+        ok) say "ok   golden logits sha256 matches (1 chunk, -c 64; prompts skipped by design)" ;;
+        *)  warn "golden $verdict -- a different build may differ; this is a fingerprint of that one small workload" ;;
+    esac
+fi
 
-say "== published baseline (compare your own bench/run.sh against this; nothing is measured here)"
-say "   decode/prefill medians: see RESULTS.md (same raw lines); gates:"
+say "== published baseline: gates from bench/expected.json; t/s medians in RESULTS.md"
+say "   compare your own bench/run.sh against them -- nothing is measured here:"
 if [ -f "$REPO/bench/expected.json" ]; then
     python3 - "$REPO/bench/expected.json" "$COMBO" <<'PY' | sed 's/^/   gate /'
 import json, sys

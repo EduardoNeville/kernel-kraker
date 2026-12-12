@@ -320,3 +320,27 @@ card's per-invocation variance is 35-55%, and no amount of sampling or pairing f
 
 The instrument is kept in the combo repo rather than only in the fork:
 `combos/p40-qwen4-35b-a3b/patches/tools/measurement-instrument.patch` and `kraker-geom.h`.
+
+## 2026-12-12 - step 11: the combo is published, and it verifies itself
+
+Swarm: one agent for the combo README, one for `VERIFY.sh` + the combo's `bench/golden.sh` wrapper.
+
+`combos/p40-qwen4-35b-a3b/` now contains: the README with every number traced to `results/raw` or
+`bench/expected.json`, `RESULTS.md` (generated), `VERIFY.sh`, `engine-args.txt`, `patches/` (01, the
+unproven candidate, and the measurement instrument), `docs/` (profile + four proposals), and the raw
+ledger.
+
+`VERIFY.sh` on this machine, with `BIN` pointing at the build:
+
+    ok   3 shards, 27864673920 bytes (matches the published total)   # real 2m39s sha256 pass
+    WARN libggml-cuda.so bec79565... != published 9b8bf671...        # a later build; its numbers are its own
+    ok   golden logits sha256 matches (1 chunk, -c 64; prompts skipped by design)
+    == no mismatch with the publication                              # exit 0
+
+It exits 1 only for no GPU or a missing/wrong model; everything else is a warning. Stub-tested paths
+(no GPU, missing shards, wrong lib) were run by the agent, and the full path by me on the card.
+
+**Process lesson, now a rule: commit only after a step's agents report done.** Twice a concurrent write
+landed in a commit - `bench/run.sh` (my own invocation raced an agent's edit) and `VERIFY.sh` (committed
+half-written because `git add -A` ran while the agent was still editing, so the first real run died with a
+syntax error at line 67). Both were caught by running the artifact, not by reading the commit.
