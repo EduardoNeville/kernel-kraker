@@ -1,0 +1,34 @@
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index bbe54f2fb..9176cbec3 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -314,7 +314,8 @@ static constexpr __host__ __device__ int p100_leg_rows1(ggml_type type, bool sma
+     // want blocks spread over the 30 SMs more than a deeper K walk; one row would fix them and
+     // cost 7.6% on the 17408-row shapes that dominate a pass, so rows stay at the large-shape
+     // optimum and the small shape pays (p40-docs/FINDINGS.md).
+-    return p100_leg_type(type) ? 2 : 4;
++    // K=2048 rows are short: 4 rows give each thread twice the bytes for the same prologue
++    return p100_leg_type(type) ? (small_m ? 4 : 2) : 4;
+ #endif
+     switch (type) {
+         case GGML_TYPE_Q4_0:
+@@ -692,7 +693,8 @@ static constexpr __host__ __device__ bool p100_kq23_type(ggml_type type) {
+     return type == GGML_TYPE_Q2_K || type == GGML_TYPE_Q3_K;
+ }
+ #define P100_KQ23_ROWS 4
+-static constexpr __host__ __device__ int p100_kq23_nwarps1(bool small_m) { return small_m ? 4 : 1; }
++// sm_61 K=2048: a row is 8 blocks and a warp-trip is 4, so 2 warps cover it exactly; the other two
++static constexpr __host__ __device__ int p100_kq23_nwarps1(bool small_m) { return small_m ? 2 : 1; }
+ // rows: q2_K's activation is 3.4x its weight bytes, so 4 rows share each staged copy; q3_K
+ // (2.6x, and more registers) measured best at 2
+ static constexpr __host__ __device__ int p100_kq23_rows1(ggml_type type, bool small_m) {
+@@ -870,7 +872,8 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+                 // q4_K/q5_K: the q8_1 activation is 2x/1.6x the weight bytes; more rows share each
+                 // copy and its unpack (the shared-load count per weight byte is what bounds them)
+                 if (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K) {
+-                    return small_k ? 4 : P100_KQ45_ROWS;
++                    // 8 blocks per row, 2 per warp-trip: 8 rows retire the row in one trip
++                    return small_k ? 8 : P100_KQ45_ROWS;
+                 }
+                 return p100_leg_rows1(type, small_k);
+ #else

@@ -1,0 +1,44 @@
+MIT License
+
+Copyright (c) 2026 <author>
+
+This project is a fork of llama.cpp. Upstream: https://github.com/ggml-org/llama.cpp
+Forked from commit <UPSTREAM_SHA> (<date>). The files listed in patches/ were modified by us;
+the rest is upstream code under the same licence.
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+---
+
+## NOTICE: what this licence does not cover
+
+1. **NVIDIA runtime libraries.** If this bundle contains files under `lib/nvidia/`, they are NVIDIA
+   redistributable runtime components governed by the NVIDIA CUDA EULA, not by the MIT licence
+   above. They are included only as runtime support for the binaries here, are not a stand-alone
+   product, and are not offered under any open-source licence. See `lib/nvidia/EULA.txt`.
+2. **The driver.** No NVIDIA driver is included or redistributed. The tested driver branch is
+   stated in README.md; installing a driver is the user's step.
+3. **Model weights.** No model weights are redistributed. The downloader pins a Hugging Face
+   revision and a sha256; the weights remain governed by their own licence.
+4. **Trademarks.** Not affiliated with, endorsed by, or sponsored by <model vendor>, NVIDIA, AMD,
+   Intel, or the ggml authors. Model, card and vendor names are used only to describe compatibility
+   and the hardware this build was measured on. They are trademarks of their respective owners.
+5. **Benchmark numbers.** Measured by us on the card named in README.md, in the session recorded in
+   `results/raw/`. They are not a warranty of performance on other hardware, drivers, or workloads.
+
+If you redistribute this bundle, carry this NOTICE and `lib/nvidia/EULA.txt` with it.
+
+## Third-party components
+
+| component | licence | notes |
+|---|---|---|
+| llama.cpp / ggml | MIT | upstream, see above |
+| CUDA runtime (libcudart, libcublas, ...) | NVIDIA CUDA EULA, Attachment A | `lib/nvidia/` |
+| <other> | <licence> | |

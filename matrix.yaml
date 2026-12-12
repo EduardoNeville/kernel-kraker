@@ -1,0 +1,71 @@
+# matrix.yaml - the source of truth for what is published.
+# One entry per (model, card). tools/matrix.py renders the README table from this file.
+# status: planned | feasibility | baseline | sweeping | patching | published | abandoned
+# numbers are null until measured on the card in that combo's own session.
+
+meta:
+  updated: 2026-12-12
+  protocol: docs/PROTOCOL.md
+
+combos:
+  - id: p40-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    model_arch: qwen4exp
+    card: Tesla P40 24GB
+    card_cc: "6.1"
+    bw_measured_gbs: 251.0
+    engine: llama.cpp-p40
+    quant: Q2_K pack (ggml-org, 27.9 GB)
+    quant_plan: [q2_K, IQ2_S, Q2_K_XL, IQ3_XXS]
+    roofline_tps: 81.1
+    active_gb_per_token: 3.093
+    tps: 28.3
+    pct_roofline: 34.9
+    tps_pp512: 695.9
+    status: baseline
+    notes: >
+      Header verified locally (3 shards, 882 tensors): 40 layers, 256 experts top-8, ctx 1048576,
+      arch qwen4exp (already in our fork, no merge needed to load). Active bytes/token 3.093 GB:
+      dense 2.684 (attention/SSM 1.45, output head 0.63, shared experts 0.56) + experts 0.409 at
+      top-8/256. PLE table 12.08 GB and token_embd are gathers and are excluded. Roofline 81.1 t/s
+      at 251 GB/s. External reference: 38.4 t/s (llama.cpp, offload config, someone else's card) = 47%.
+
+  - id: 3060-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    card: RTX 3060 12GB
+    engine: llama.cpp
+    status: planned
+    notes: largest-population class; expert offload is the only lane, so the work is cache policy and PCIe overlap, not residency.
+
+  - id: 4060ti16-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    card: RTX 4060 Ti 16GB
+    engine: llama.cpp
+    status: planned
+
+  - id: 3090-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    card: RTX 3090 24GB
+    engine: llama.cpp
+    status: planned
+    notes: hold-the-model-whole case; roofline says most of the win is config + MTP, not kernels.
+
+  - id: 5090-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    card: RTX 5090 32GB
+    engine: llama.cpp
+    status: planned
+
+  - id: strixhalo-qwen4-35b-a3b
+    model: Qwen4-35B-A3B
+    card: Ryzen AI Max 395 / Radeon 8060S 128GB unified
+    engine: llama.cpp or Strata
+    status: planned
+    notes: different memory model; nobody tunes it.
+
+  - id: p40-qwen38-27b
+    model: Qwen3.8-27B
+    card: Tesla P40 24GB
+    engine: llama.cpp-p40
+    status: published
+    notes: reference bundle from the existing fork; +36% decode at IQ2_XS, +45-61% at 16k ctx, accuracy in band.

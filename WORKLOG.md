@@ -1,0 +1,148 @@
+# Worklog
+
+One entry per step, newest last. Each entry states what was done, what it measured, what it changed
+in the docs, and what is now unblocked. Measurements carry the card fingerprint; anything without one
+is labelled as an external reference, not ours.
+
+---
+
+## 2026-12-12 - step 0: programme setup, research, matrix
+
+- 11 research reports (`research/`), 2307 lines, each with its own source list. Findings that changed
+  the plan are in `research/INDEX.md`.
+- `docs/PROGRAM.md`, `docs/PROTOCOL.md`, `docs/UPSTREAM.md`, `matrix.yaml`, `combos/TEMPLATE/`.
+- `tools/gguf_info.py` (GGUF header -> geometry + bytes/token), `tools/probe.sh` (card fingerprint),
+  `tools/matrix.py` (render the README table from `matrix.yaml`).
+
+**Card fingerprint, measured on this box today** (`tools/probe.sh`):
+
+    Tesla P40 24GB, driver 550.163.01, CUDA 12.4
+    stream 251.1 GB/s (spec sheet says 346) | dp4a 27.5 TOPS | fp16 0.18 TFLOP/s | fp32 10.87 TFLOP/s
+    idle 21-23 C, 544 MHz at idle, 250 W cap
+
+## 2026-12-12 - step 1: model feasibility and roofline (P40 + Qwen4-35B-A3B)
+
+- Downloaded ggml-org `Qwen4-35B-A3B-Q2_K` (3 shards, 27.85 GB) to `~/models/qwen4-35b-a3b/`.
+- `tools/gguf_info.py` over all three shards: **arch `qwen4exp`** (already in our fork - no upstream
+  merge needed to load this model), 40 layers, 256 experts top-8, ctx 1,048,576, 882 tensors.
+- Byte accounting, which corrected two earlier assumptions:
+  - PLE table 12.08 GB and `token_embd` 0.54 GB are **gathers**, not per-token matvecs;
+  - expert stacks 13.09 GB, of which 0.41 GB is read per token (top-8 of 256);
+  - dense 2.68 GB/token (attention/SSM 1.45, output head 0.63, shared experts 0.56) - **the dense
+    weights set the roofline, not the experts**;
+  - active 3.093 GB/token -> **roofline 81.1 t/s at 251 GB/s**.
+- External reference: 38.4 t/s (llama.cpp, Q4_K_M with 4 MoE layers on CPU, someone else's P40) = 47%
+  of roofline. Strata: 67 t/s on a cousin model (qwen35moe), not comparable directly.
+- Docs updated: `docs/PROGRAM.md` §3 (roofline, target now 60-70 t/s = 75-85%), `matrix.yaml`.
+- Unblocked: the baseline run. Blocked until then: any kernel work, because the pack/offload
+  configuration may account for most of the gap.
+
+## 2026-12-12 - step 2: first light on the P40
+
+**It loads and runs, after one patch.** The fork's tokenizer did not know the `qwen4` pre-tokenizer
+("error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'"), so the arch string matching
+`qwen4exp` was not enough. Upstream master maps `qwen4` to `PRE_TYPE_QWEN35` plus `ignore_merges`;
+that is 6 lines in `src/llama-vocab.cpp` and it is now
+`combos/p40-qwen4-35b-a3b/patches/01-qwen4-pretokenizer.patch`.
+
+Numbers, fork at `810c9b821` + patch 01, card cold (21 C at start):
+
+    llama-bench -m Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf -ngl 999 -fa on \
+                -ot per_layer_token_embd=CPU -p 64 -n 16 -r 1
+    pp64   313.5 t/s
+    tg16    31.9 t/s     (one rep)
+    tg16    33.97 +/- 1.53 t/s   (2 reps, -p 0)
+
+    model 25.94 GiB, 55.52 B params (includes the PLE table), PLE on CPU, every layer on GPU
+    roofline 81.1 t/s -> 42% at the 2-rep number
+
+So the model fits with the PLE on the host and no expert offload at all - the configuration the
+programme wanted. The 42% is the whole problem: a dense model on this card reaches 90-95% of
+streaming, this one is at 42%, and the per-token active set is 3.09 GB.
+
+Documents updated: `docs/PROGRAM.md` (first-light figure beside the external reference),
+`WORKLOG.md`. Unblocked: the protocol-compliant baseline (needs `bench/run.sh`), then the sweep.
+
+## 2026-12-12 - step 3: the harness (done) and the baseline it produced
+
+Three agents wrote, in parallel, with disjoint file ownership: `bench/run.sh`+`bench/lib.sh`,
+`bench/gate.sh`+`bench/golden.sh`, `bench/report.py`+`docs/HARNESS.md`. A fourth fixed a trap the
+first three had between them: the gate was gating `-ngl 99 -fa on` while the bench ran
+`-ot per_layer_token_embd=CPU`, i.e. two different configurations. Engine args are now one file per
+combo (`combos/<combo>/engine-args.txt`) and both scripts read it.
+
+Baseline, harness-recorded, two sessions, card cold at start, `results/raw/`:
+
+| | |
+|---|---|
+| tg128 depth 0 | **26.50 and 30.14 t/s** (median 28.32) - the 14% spread is the reason §3 exists |
+| pp512 cold | **695.9 t/s** |
+| efficiency | **34.9%** of the 81.1 t/s roofline |
+| generation-length dependence | tg16 33.97, tg32 30.60, tg128 26.5-30.1 - throughput decays with length |
+| CUDA graphs | +12% (30.60 vs 27.34 t/s, `GGML_CUDA_DISABLE_GRAPHS=1`) |
+| model | 27.86 GB, sha256 recorded per shard in every ledger line |
+
+Also fixed in this step: `bench/report.py` counted JSON lines as samples, so `-r 3` looked like one
+sample; the ledger now records `reps` and n sums them.
+
+## 2026-12-12 - step 4: profile, and what it says the kernel work is
+
+`combos/p40-qwen4-35b-a3b/docs/PROFILE-2026-12-12.md`. 2,372 kernel launches per token, 23% of wall
+idle, and 59% of GPU time in `mul_mat_vec` at 84-156 GB/s:
+
+- the attention/SSM projections (q8_0, K=2048) alone are 40% of GPU time at ~143 GB/s;
+- the shared expert is **bf16** and costs 12% of GPU time - corrected in step 5, the bf16 tensors are
+  the hyper-connection matrices and the shape, not the dtype, is the limiter;
+- 327 `quantize_q8_1` launches per token, one per matvec input;
+- the HC chain is only 3%, which kills the "160 HC GEMM chains are the bottleneck" hypothesis;
+- GDN is fine (2.3%), so llama.cpp#27980's `ssm_conv`/`ssm_scan` suspect does not reproduce here.
+
+The first budget read 62 t/s if the three fixes landed. Step 5 revised it to ~42 t/s.
+
+## 2026-12-12 - step 5: three proposals, one experiment, and the measurement bug it found
+
+Three proposal agents worked in parallel on the profile's three biggest items. All three produced
+file:line analyses and killed at least one of the assumptions they were given:
+
+| proposal | the finding that matters |
+|---|---|
+| `docs/proposals/01-mmvq-geometry.md` | q2_K runs **two of its four warps empty** on sm_61 (bpi=16, bpr=8: `mmvq.cu:695`); `small_m` is a **dead knob** for the 32-value types (`p100_leg_rows1` ignores it), which is why the profile shows two distinct `mul_mat_vec_q<q8_0>` rows |
+| `docs/proposals/02-shared-expert-bf16.md` | the bf16 tensors are **`hc_ffn_*`, not the shared expert** (which is q8_0); the bf16 kernel is already 2-wide and a conversion-free f32 matvec is *slower*, so the dtype is not the limiter - the shape is. Fix is a 27-pattern re-quantise, +2-4%, not the 12% the label implied |
+| `docs/proposals/03-launch-count.md` | the MoE is **already fused** (3 launches/layer, 120/token); 2,372 is ~59 serial nodes/layer. Realistic launch recovery is **1.2-1.6 ms, not 7.4**. Biggest item: 7 MoE aggregation adds/layer (280 launches), and the fork already has a matcher for it |
+
+Applied all three geometry constants in one build (P1 q2_K nwarps 4->2, P2 q8_0 rows 2->4 when
+small_m, P3 q4_K rows 4->8), then measured:
+
+- per-shape harness: q8_0 2048x2048 72.1 -> 80.1 GB/s, q4_K 512x2048 12.9 -> 15.0, q2_K 2048x512
+  8.4 -> 8.9, control q8_0 5120x17408 flat at 205 (so the comparison is sound);
+- end-to-end ABBA: **-19%**, which contradicted it.
+
+The ABBA passes explain it: geom ran first at 23 C (28.51 t/s) and last at **39 C (15.99 t/s)**. The
+card heats ~4 C per pass (model load dominates) and derates before the 30 C cold-check line. So the
+regression was thermal, and the real answer is still unknown.
+
+That makes measurement the current bottleneck, not kernels: a 5-10% change cannot be resolved when
+the same binary reads 86.5 and 72.1 GB/s at two moments and one ABBA pass drifts 44%. After reverting
+the patch and rebuilding, the *unpatched* binary read **93.0 GB/s** on the shape it had read 72.1 an
+hour earlier - a 29% spread on identical code. Three candidate constants are parked unproven in
+`patches/candidates/02-mmvq-smallk-geometry-UNPROVEN.patch`; the tree is back to the baseline + patch
+01. Two agents are
+now building the fix: a per-pass cooling gate in `bench/lib.sh`/`run.sh` (cool to <=26 C between
+passes, label every pass `pass_cold`, abandon the session instead of reporting a hot pass) and
+`bench/shape.sh`, an alternating base/new per-shape comparator with WIN/LOSS/TIE and controls.
+
+Docs corrected in this step: `docs/PROFILE-2026-12-12.md` (bf16 label, launch budget, and the
+42 t/s rather than 62 t/s ceiling). Nothing was added to `matrix.yaml` - there is no valid
+treatment yet.
+
+`combos/p40-qwen4-35b-a3b/docs/PROFILE-2026-12-12.md`. 2,372 kernel launches per token, 23% of wall
+idle, and 59% of GPU time in `mul_mat_vec` at 84-156 GB/s:
+
+- the attention/SSM projections (q8_0, K=2048) alone are 40% of GPU time at ~143 GB/s;
+- the shared expert is **bf16** and costs 12% of GPU time for 0.47 GB/token (no native bf16 on sm_61);
+- 327 `quantize_q8_1` launches per token, one per matvec input;
+- the HC chain is only 3%, which kills the "160 HC GEMM chains are the bottleneck" hypothesis;
+- GDN is fine (2.3%), so llama.cpp#27980's `ssm_conv`/`ssm_scan` suspect does not reproduce here.
+
+Budget if the three fixes land: matvec geometry ~6.3 ms, launches up to 7.4 ms, bf16 out of the path
+~2.5 ms -> ~62 t/s, 77% of roofline. Three proposal agents are working on those in order.

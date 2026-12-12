@@ -1,0 +1,10 @@
+{
+  "p40-qwen4-35b-a3b": {
+    "ppl": null,
+    "band": null,
+    "corpus_sha256": "b18e21d1353cdc194a6e8dda9dfeeec2bf85d2057f826c217b7e59973b8fd8bb",
+    "ops_min": 16000,
+    "kld_max": null,
+    "note": "ppl/band/kld_max are null until one clean run is recorded: bench/gate.sh prints UNBASELINED and does not fail. band is the ABSOLUTE half-width around ppl (the P40 fork used ppl 2.6209 +/- 0.0199); measure it on the same engine, same quant, -c 4096, all chunks. corpus_sha256 pins p100-handoff/ppl-orig.txt (420098 bytes): the band belongs to that file only -- a different corpus reads 2.7566 on stock builds too, so gate.sh refuses to run when the hash drifted. ops_min is the full-suite test count test-backend-ops must reach; a -o filtered run never counts."
+  }
+}

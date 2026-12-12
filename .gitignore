@@ -1,0 +1,13 @@
+# Build and run noise that must never enter the ledger
+__pycache__/
+*.pyc
+*.o
+*.so
+build/
+
+# Gate logs are multi-megabyte text and are regenerated from the binaries; the small
+# machine-readable ledger in results/raw/ IS the record and is committed.
+results/gate-*.log
+
+# Anything a sweep drops here
+/results/tmp/

@@ -1,0 +1,11 @@
+# Engine args per arm for this combo: one `arm-name: <flags>` line per arm.
+# bench/run.sh (--arm-name) and bench/gate.sh (GATE_ARM, default the first arm) both read this
+# file, so a gate can only ever pass on a configuration that is also benchmarked.
+# `#` comments and blank lines are ignored; args are word-split verbatim to llama-bench/perplexity.
+baseline: -ngl 999 -fa on -ot per_layer_token_embd=CPU
+
+# Env vars are NOT engine args and cannot go on these lines -- prefix the command instead, e.g.
+#   GGML_CUDA_DISABLE_GRAPHS=1 bench/run.sh ... --arm-name no-graphs
+# (the gate reads GATE_ARGS, so env-prefix it the same way). Then add the arm:
+# no-graphs: -ngl 999 -fa on -ot per_layer_token_embd=CPU
+geom: -ngl 999 -fa on -ot per_layer_token_embd=CPU
