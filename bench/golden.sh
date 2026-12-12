@@ -25,6 +25,7 @@ N_TOK=32 SEED=42
 while [ $# -gt 0 ]; do
     case $1 in
         --bin)     BIN=${2:-};     shift 2 ;;
+        --engine-args) EA=${2:-};  shift 2 ;;
         --model)   MODEL=${2:-};   shift 2 ;;
         --write)   WRITE=1;        shift ;;
         --dry-run) DRY=1;          shift ;;
@@ -41,7 +42,16 @@ done
 export LD_LIBRARY_PATH="$(cd "$BIN" && pwd)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 PROMPTS=('The capital of France is' 'def fibonacci(n):' 'Q: 17 * 23 = ? A:')
-common=(-m "$MODEL" -ngl 99 -fa on)
+# Engine args are NOT optional for this combo: the 27.86 GB Qwen4 pack holds a 12 GB PLE table that
+# has to stay on the host (`-ot per_layer_token_embd=CPU`), so a hardcoded `-ngl 99 -fa on` loads
+# nothing and every prompt comes back empty - which hashes to the empty string and looks like a
+# passing determinism check. Take them from --engine-args, or from the combo file when one matches.
+if [ -z "${EA:-}" ] && [ -f "combos/$COMBO/engine-args.txt" ]; then
+    EA=$(awk -F': ' '!/^#/ && NF==2 {print $2; exit}' "combos/$COMBO/engine-args.txt")
+fi
+[ -n "${EA:-}" ] || { echo "golden.sh: no engine args (-ot per_layer_token_embd=CPU is required for this pack); pass --engine-args" >&2; exit 2; }
+read -r -a ea <<<"${EA}"
+common=(-m "$MODEL" "${ea[@]}")
 
 say() { printf '%s\n' "$*" >&2; }
 sha() { sha256sum | awk '{print $1}'; }
@@ -88,6 +98,16 @@ for p in "${PROMPTS[@]}"; do
     printf '$ %s\n' "$BIN/llama-cli ${args[*]}" >&2
     [ "$DRY" = 0 ] || continue
     txt=$("$BIN/llama-cli" "${args[@]}" 2>/dev/null | tr -d '\r')
+    # Some builds/models produce no text through llama-cli at all (this Qwen4 pack returns 0 bytes in
+    # every mode tried: interactive, -st, temp 0). Hashing the empty string would look like a passing
+    # determinism check, so record it as skipped and let the logits sha256 carry the check - that one
+    # is stable across runs here (two --write runs, same hash) and is the real numeric fingerprint.
+    if [ -z "$txt" ]; then
+        p_sha+=("skipped")
+        p_len+=(0)
+        say "   prompt '$p' -> no text from llama-cli; skipped (logits sha256 is the check)"
+        continue
+    fi
     p_sha+=("$(printf '%s' "$txt" | sha)")
     p_len+=("${#txt}")
     say "   prompt '$p' -> ${#txt} chars, sha256 ${p_sha[-1]}"

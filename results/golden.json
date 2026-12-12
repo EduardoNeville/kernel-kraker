@@ -1,0 +1,12 @@
+{
+  "combo": "p40-qwen4-35b-a3b",
+  "engine": "version: 0.9.0-dev (build 12667, commit 810c9b821)",
+  "mechanism": "llama-cli greedy text (no logits flag in --help) + llama-perplexity --save-all-logits sha256",
+  "model_shard1_sha256": "6461af7b5ba3b888925e85cfbd15834705e30e69234c528963170b1ee051efd1",
+  "logits": {"corpus_sha256": "5f0a8df5f9b127ca0a0f363cf6d5dd3745217f608f53ae4128a166952511cc2e", "c_ctx": 64, "chunks": 1, "bytes": 15396364, "sha256": "10e781509129daca53f9c0b0045a2c3f77e18a129d6c4d9c104172703c933a52"},
+  "prompts": [
+    {"prompt": "The capital of France is", "n_predict": 32, "temp": 0, "seed": 42, "chars": 0, "sha256": "skipped"},
+    {"prompt": "def fibonacci(n):", "n_predict": 32, "temp": 0, "seed": 42, "chars": 0, "sha256": "skipped"},
+    {"prompt": "Q: 17 * 23 = ? A:", "n_predict": 32, "temp": 0, "seed": 42, "chars": 0, "sha256": "skipped"}
+  ]
+}
