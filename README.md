@@ -2,6 +2,9 @@
 
 One optimized inference engine per (model, GPU card), measured, gated, published.
 
+`https://github.com/EduardoNeville/kernel-kraker` - MIT for our code, no weights, no drivers.
+Status and every step: [`WORKLOG.md`](WORKLOG.md). Current combo state: [`matrix.yaml`](matrix.yaml).
+
 The unit of work is a **combo**: a model on a card. Each combo gets its own repository
 (`kraker-<card>-<model>`) holding the patch stack, the raw run log, and a `VERIFY.sh` that
 reproduces the headline number. This repository is the control plane: the method, the matrix, the
