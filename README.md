@@ -15,6 +15,10 @@ earn it**.
 
 ## The loop
 
+Every step below ends in a commit and a push. One step, one commit, with the measurement in the
+message - that is the same rule as `docs/UPSTREAM.md` §"Rules for a patch", applied to the programme
+itself. A step that is not committed did not happen.
+
 | # | stage | what runs | cost | automated |
 |---|---|---|---|---|
 | 0 | **feasibility** | `tools/gguf_info.py` on the model header; does the engine load this arch; does the quant fit the card | 5 min, no GPU | yes |
