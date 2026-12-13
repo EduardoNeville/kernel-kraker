@@ -81,3 +81,34 @@ a KLD run if `llama-perplexity` ever grows `--spec-*` (it has none today, `tools
 
 Until then this is documented as: an optional path worth +14-28%, output-divergent at the numerics
 level, not a default, and not a quality claim in either direction.
+
+## The accuracy gate, and it changes the verdict
+
+30 auto-gradable prompts through both paths (`bench/mtp-quality.py`), same rule for both arms, the
+model's *reply* scored (not its thinking - the first attempt with `ignore_eos` forced a thinking model to
+keep rambling past its answer, which is wrong for a correctness gate and was fixed before this run):
+
+| | base | MTP |
+|---|---|---|
+| items correct | **29 / 30** | **29 / 30** |
+| accuracy | 96.7% | 96.7% |
+| same pass/fail verdict | **30 / 30** | |
+
+The single failure is identical in both arms: "how many letters in 'cat' and 'dog' in total" was
+answered **"3"** by both, because both read it as three letters per word. Even the failure mode matches.
+
+**Verdict: ship it as the recommended configuration.** The earlier refusal ("not output-identical, so not
+default") was the right call at the time and the wrong conclusion now that the divergence has been
+priced: it changes text, and on 30 items it changes no answer, while the speed gain is +18.2% median
+with a floor of a wash. MTP with exact verification is distribution-preserving by construction; what we
+measured is that the numerics-level divergence does not surface as wrong answers.
+
+**What this gate does NOT establish**, and the document says so rather than implying otherwise:
+
+- 30 items resolve nothing below roughly a 10% error-rate difference; a 3% regression would hide.
+- These are short-answer prompts. The model answers them in ~1 s without extended thinking, so the gate
+  does not stress the long reasoning path where the two arms first diverged (character 302 of a thinking
+  stream). A long-thinking eval is the honest follow-up.
+- One seed, temperature 0, one quant, one card.
+
+Take it as: no evidence of harm, and a measured +18% speed. Not as proof of equality.

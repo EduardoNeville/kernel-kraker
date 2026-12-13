@@ -1,0 +1,507 @@
+{
+ "items": {
+  "0": {
+   "prompt": "What is 17 * 23? Answer with the number only.",
+   "expected": "391",
+   "base": {
+    "ok": true,
+    "answer": "391",
+    "chars": 3,
+    "sec": 1.07
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "391",
+    "chars": 3,
+    "sec": 0.92
+   }
+  },
+  "1": {
+   "prompt": "What is 48 * 12? Answer with the number only.",
+   "expected": "576",
+   "base": {
+    "ok": true,
+    "answer": "576",
+    "chars": 3,
+    "sec": 0.92
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "576",
+    "chars": 3,
+    "sec": 0.66
+   }
+  },
+  "2": {
+   "prompt": "What is 7 * 13 * 3? Answer with the number only.",
+   "expected": "273",
+   "base": {
+    "ok": true,
+    "answer": "273",
+    "chars": 3,
+    "sec": 1.13
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "273",
+    "chars": 3,
+    "sec": 0.72
+   }
+  },
+  "3": {
+   "prompt": "What is 144 / 12? Answer with the number only.",
+   "expected": "12",
+   "base": {
+    "ok": true,
+    "answer": "12",
+    "chars": 2,
+    "sec": 0.84
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "12",
+    "chars": 2,
+    "sec": 0.55
+   }
+  },
+  "4": {
+   "prompt": "What is 987 - 459? Answer with the number only.",
+   "expected": "528",
+   "base": {
+    "ok": true,
+    "answer": "528",
+    "chars": 3,
+    "sec": 1.6
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "528",
+    "chars": 3,
+    "sec": 0.98
+   }
+  },
+  "5": {
+   "prompt": "What is 15 squared, plus 44? Answer with the number only.",
+   "expected": "269",
+   "base": {
+    "ok": true,
+    "answer": "269",
+    "chars": 3,
+    "sec": 1.38
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "269",
+    "chars": 3,
+    "sec": 0.79
+   }
+  },
+  "6": {
+   "prompt": "What is 63 * 47? Answer with the number only.",
+   "expected": "2961",
+   "base": {
+    "ok": true,
+    "answer": "2961",
+    "chars": 4,
+    "sec": 1.85
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "2961",
+    "chars": 4,
+    "sec": 1.05
+   }
+  },
+  "7": {
+   "prompt": "What is 1024 / 8? Answer with the number only.",
+   "expected": "128",
+   "base": {
+    "ok": true,
+    "answer": "128",
+    "chars": 3,
+    "sec": 0.98
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "128",
+    "chars": 3,
+    "sec": 0.63
+   }
+  },
+  "8": {
+   "prompt": "What is 37 * 29? Answer with the number only.",
+   "expected": "1073",
+   "base": {
+    "ok": true,
+    "answer": "1073",
+    "chars": 4,
+    "sec": 1.74
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "1073",
+    "chars": 4,
+    "sec": 0.98
+   }
+  },
+  "9": {
+   "prompt": "What is 88 + 77 * 2? Answer with the number only.",
+   "expected": "242",
+   "base": {
+    "ok": true,
+    "answer": "242",
+    "chars": 3,
+    "sec": 1.63
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "242",
+    "chars": 3,
+    "sec": 0.95
+   }
+  },
+  "10": {
+   "prompt": "What is the capital of France? Answer with the city name only.",
+   "expected": "paris",
+   "base": {
+    "ok": true,
+    "answer": "paris",
+    "chars": 5,
+    "sec": 1.01
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "paris",
+    "chars": 5,
+    "sec": 0.86
+   }
+  },
+  "11": {
+   "prompt": "What is the capital of Japan? Answer with the city name only.",
+   "expected": "tokyo",
+   "base": {
+    "ok": true,
+    "answer": "tokyo",
+    "chars": 5,
+    "sec": 0.98
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "tokyo",
+    "chars": 5,
+    "sec": 0.8
+   }
+  },
+  "12": {
+   "prompt": "What is the capital of Australia? Answer with the city name only.",
+   "expected": "canberra",
+   "base": {
+    "ok": true,
+    "answer": "canberra",
+    "chars": 8,
+    "sec": 0.94
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "canberra",
+    "chars": 8,
+    "sec": 0.85
+   }
+  },
+  "13": {
+   "prompt": "What is the capital of Canada? Answer with the city name only.",
+   "expected": "ottawa",
+   "base": {
+    "ok": true,
+    "answer": "ottawa",
+    "chars": 6,
+    "sec": 1.0
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "ottawa",
+    "chars": 6,
+    "sec": 0.75
+   }
+  },
+  "14": {
+   "prompt": "What is the capital of Kenya? Answer with the city name only.",
+   "expected": "nairobi",
+   "base": {
+    "ok": true,
+    "answer": "nairobi",
+    "chars": 7,
+    "sec": 1.01
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "nairobi",
+    "chars": 7,
+    "sec": 0.83
+   }
+  },
+  "15": {
+   "prompt": "What is the capital of Norway? Answer with the city name only.",
+   "expected": "oslo",
+   "base": {
+    "ok": true,
+    "answer": "oslo",
+    "chars": 4,
+    "sec": 0.99
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "oslo",
+    "chars": 4,
+    "sec": 0.88
+   }
+  },
+  "16": {
+   "prompt": "What is the capital of Peru? Answer with the city name only.",
+   "expected": "lima",
+   "base": {
+    "ok": true,
+    "answer": "lima",
+    "chars": 4,
+    "sec": 1.01
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "lima",
+    "chars": 4,
+    "sec": 0.82
+   }
+  },
+  "17": {
+   "prompt": "What is the capital of Egypt? Answer with the city name only.",
+   "expected": "cairo",
+   "base": {
+    "ok": true,
+    "answer": "cairo",
+    "chars": 5,
+    "sec": 1.09
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "cairo",
+    "chars": 5,
+    "sec": 0.56
+   }
+  },
+  "18": {
+   "prompt": "What is the capital of Switzerland? Answer with the city name only.",
+   "expected": "bern",
+   "base": {
+    "ok": true,
+    "answer": "bern",
+    "chars": 4,
+    "sec": 1.19
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "bern",
+    "chars": 4,
+    "sec": 2.11
+   }
+  },
+  "19": {
+   "prompt": "What is the capital of Portugal? Answer with the city name only.",
+   "expected": "lisbon",
+   "base": {
+    "ok": true,
+    "answer": "lisbon",
+    "chars": 6,
+    "sec": 1.08
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "lisbon",
+    "chars": 6,
+    "sec": 0.76
+   }
+  },
+  "20": {
+   "prompt": "Reverse the letters of the word 'stressed'. Answer with the word only.",
+   "expected": "desserts",
+   "base": {
+    "ok": true,
+    "answer": "desserts",
+    "chars": 8,
+    "sec": 1.75
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "desserts",
+    "chars": 8,
+    "sec": 1.16
+   }
+  },
+  "21": {
+   "prompt": "How many letters are in the word 'mississippi'? Answer with the number only.",
+   "expected": "11",
+   "base": {
+    "ok": true,
+    "answer": "11",
+    "chars": 2,
+    "sec": 3.85
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "11",
+    "chars": 2,
+    "sec": 2.28
+   }
+  },
+  "22": {
+   "prompt": "What is 2 to the power of 10? Answer with the number only.",
+   "expected": "1024",
+   "base": {
+    "ok": true,
+    "answer": "1024",
+    "chars": 4,
+    "sec": 1.29
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "1024",
+    "chars": 4,
+    "sec": 0.86
+   }
+  },
+  "23": {
+   "prompt": "How many days are in a leap year? Answer with the number only.",
+   "expected": "366",
+   "base": {
+    "ok": true,
+    "answer": "366",
+    "chars": 3,
+    "sec": 1.22
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "366",
+    "chars": 3,
+    "sec": 0.81
+   }
+  },
+  "24": {
+   "prompt": "How many sides does a hexagon have? Answer with the number only.",
+   "expected": "6",
+   "base": {
+    "ok": true,
+    "answer": "6",
+    "chars": 1,
+    "sec": 0.55
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "6",
+    "chars": 1,
+    "sec": 0.56
+   }
+  },
+  "25": {
+   "prompt": "What is the chemical symbol for gold? Answer with the symbol only.",
+   "expected": "au",
+   "base": {
+    "ok": true,
+    "answer": "au",
+    "chars": 2,
+    "sec": 1.26
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "au",
+    "chars": 2,
+    "sec": 1.26
+   }
+  },
+  "26": {
+   "prompt": "What is the smallest prime number? Answer with the number only.",
+   "expected": "2",
+   "base": {
+    "ok": true,
+    "answer": "2",
+    "chars": 1,
+    "sec": 0.99
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "2",
+    "chars": 1,
+    "sec": 1.08
+   }
+  },
+  "27": {
+   "prompt": "What is the square root of 169? Answer with the number only.",
+   "expected": "13",
+   "base": {
+    "ok": true,
+    "answer": "13",
+    "chars": 2,
+    "sec": 1.05
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "13",
+    "chars": 2,
+    "sec": 0.96
+   }
+  },
+  "28": {
+   "prompt": "How many zeroes at the end of 100 factorial? Answer with the number only.",
+   "expected": "24",
+   "base": {
+    "ok": true,
+    "answer": "24",
+    "chars": 2,
+    "sec": 1.97
+   },
+   "mtp": {
+    "ok": true,
+    "answer": "24",
+    "chars": 6,
+    "sec": 1.45
+   }
+  },
+  "29": {
+   "prompt": "Add the letters of the word 'cat' and the word 'dog': how many letters in total? Answer with the number only.",
+   "expected": "6",
+   "base": {
+    "ok": false,
+    "answer": "3",
+    "chars": 1,
+    "sec": 0.41
+   },
+   "mtp": {
+    "ok": false,
+    "answer": "3",
+    "chars": 1,
+    "sec": 0.54
+   }
+  }
+ },
+ "meta": {
+  "model": "/home/eduardoneville/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf",
+  "sidecar": "/home/eduardoneville/models/qwen4-35b-a3b-mtp/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+  "args": [
+   "-ngl",
+   "999",
+   "-fa",
+   "on",
+   "-ot",
+   "per_layer_token_embd=CPU"
+  ],
+  "tail": 300,
+  "max_tokens": 768,
+  "when": "2026-12-13T17:16:12Z"
+ },
+ "summary": {
+  "n": 30,
+  "base_ok": 29,
+  "mtp_ok": 29,
+  "same_verdict": 30,
+  "base_acc": 0.967,
+  "mtp_acc": 0.967
+ }
+}
