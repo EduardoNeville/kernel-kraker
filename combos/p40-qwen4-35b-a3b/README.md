@@ -1,7 +1,10 @@
 # kraker-p40-qwen4-35b-a3b
 
-**llama.cpp** (sm_61 fork at `810c9b821` + patch 01) running **Qwen4-35B-A3B Q2_K** on one **Tesla P40
-24GB**, with the measurements that justify it and an honest account of what this card could not measure.
+**Stock llama.cpp** (upstream `ca89968a2` + a 6-line loader patch) with the **MTP sidecar**, running
+**Qwen4-35B-A3B Q2_K** on one **Tesla P40 24GB** - with the measurements that justify it, and an honest
+account of what did not work. **Read [docs/VS-STOCK.md](docs/VS-STOCK.md) first**: the P40 fork this
+programme started from is **12% slower than stock on this model**, so the recommendation is upstream +
+MTP, not the fork.
 
 Not affiliated with, endorsed by, or sponsored by the Qwen4 authors (Alibaba Cloud), NVIDIA, or the ggml
 authors; card and vendor names are trademarks of their owners. Model names describe compatibility only.

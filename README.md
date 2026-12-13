@@ -53,7 +53,7 @@ roofline. `tools/matrix.py` renders the table below from it.
 <!-- matrix:begin -->
 | model | card | engine | quant | status | t/s | % roofline |
 |---|---|---|---|---|---|---|
-| Qwen4-35B-A3B | Tesla P40 24GB | llama.cpp-p40 | Q2_K pack (ggml-org, 27.9 GB) | published | 33.8 | 41.7 |
+| Qwen4-35B-A3B | Tesla P40 24GB | llama.cpp (upstream ca89968a2) + loader patch | Q2_K pack (ggml-org, 27.9 GB) | published | 32.9 | 40.6 |
 | Qwen4-35B-A3B | RTX 3060 12GB | llama.cpp | - | planned | - | - |
 | Qwen4-35B-A3B | RTX 4060 Ti 16GB | llama.cpp | - | planned | - | - |
 | Qwen4-35B-A3B | RTX 3090 24GB | llama.cpp | - | planned | - | - |
