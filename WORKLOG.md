@@ -447,3 +447,20 @@ regenerating `RESULTS.md` would have imported the abandoned thermal session (the
 read 15.99 t/s and looked like a -19% regression) and rewritten the published numbers. That file now
 lives in `results/raw/abandoned/` with a README saying why it is kept and why it must not be aggregated;
 `report.py` went back to the three valid sessions (baseline 28.32, 34.9%).
+
+**The depth roofline barely moves, and that is the point.** `tools/roofline_depth.py` derives the KV
+geometry from the GGUF metadata itself (`attention.recurrent_layers` marks 10 of 40; the 10 are exactly
+`blk.3,7,...,39`, confirmed by the reviewer independently from which tensors exist), models the sparse
+attention properly (gather saturates at 2048 entries; only the indexer scan grows), and puts the
+depth-correct roofline at **3.0933 GB/token at depth 0 and 3.1562 at 32k f16 -> 81.1 vs 79.5 t/s**. So a
+measured drop with depth is indexer/gather kernel cost or launch overhead, never bandwidth.
+
+An independent review found two real defects in the tool, both fixed: the gather counted K only while
+attention reads K and V (32k roofline 80.1 -> 79.5), and the indexer's resident share was 8x low
+(`depth/ratio` instead of `depth x 2`). It also produced the most useful sentence of the session:
+
+> if the FA path really honours the sparsity, 32k should read ~27.9 t/s; if it degenerates to a dense
+> 3.7644 GB read, it should read ~23.3 t/s at 32k.
+
+That is a falsifiable test of whether llama.cpp actually exploits QSA on sm_61, and the sweep running
+now is the experiment that decides it.
