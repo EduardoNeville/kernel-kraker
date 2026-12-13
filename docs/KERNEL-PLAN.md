@@ -44,12 +44,36 @@ Hypotheses to test against the diff, in the order I expect them:
 **Exit gate:** the phase is done when the responsible change(s) are named with a file:line and a kernel
 that accounts for at least half the 12%.
 
+## Phase 0 RESULT (2026-12-13): it is host-side, not a kernel regression
+
+`docs/PROFILE-STOCK-2026-12-13.md`. Profiled back to back, same command, same session:
+
+| | fork | stock |
+|---|---|---|
+| GPU kernel time, 64 tokens | **1621 ms** | 1694 ms |
+| launches | 2372/token | 2414/token |
+| GPU busy share of wall | **70.5%** | **83.8%** |
+| idle per token | **10.6 ms** | 5.1 ms |
+
+**The fork already computes faster than stock and still loses the wall clock.** It is 5.5 ms/token of
+idle, not a slower kernel. So Phase 1 below is re-scoped: the 12% is host-side pipelining (graph replay,
+per-token copies, syncs, enqueue), and Phase 2 cannot even be evaluated until it is closed - a 5% kernel
+win inside a 30% idle window is invisible.
+
+The graphs evidence is contradictory and unresolved: in a hot session, disabling them made the fork 4.5%
+*faster*; in an earlier cooler one at tg32, enabling them gave +12%. Opposite conclusions from different
+thermal states - no claim until an interleaved cold A/B settles it.
+
 ## Phase 1 - remove the regression (1-2 days)
 
 Cheapest first, each step an independent measurement:
 
+0. **Localise the 5.5 ms/token of idle** with `LLAMA_TL=1` on both builds for one 64-token run, bucketing
+   wall time into GPU busy, gaps inside a graph, and host time between graphs. Half a day, and it turns a
+   suspicion into a named component.
 1. For each named cause, revert **only** that piece behind the existing arch gate (`__CUDA_ARCH_LIST__ == 610`)
-   or add an env knob so both variants exist in one build.
+   or add an env knob so both variants exist in one build. First candidates: single-token graph replay,
+   the 45 `cudaMemcpyAsync`/token around the PLE gather, the host mask fill.
 2. Measure per shape with `bench/shape.sh`-style A/B (100 rounds, bootstrap CI, ±2%) where the kernel is
    reachable, and end-to-end with `llama-bench` (stock, fork, fork, stock; 4 runs, temps recorded).
 3. Gates after any code change: `bench/gate.sh --skip-ops` for ppl + KLD, `test-backend-ops -o MUL_MAT`
