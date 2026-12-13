@@ -9,6 +9,10 @@ Reads docs/PROTOCOL.md §8 raw lines. Two shapes are accepted because the produc
 `arm_order` (protocol document) and `pass`+`order` (what bench/run.sh writes), and lines with
 `kind=fingerprint` are fingerprint records, not measurements. Unknown fields are ignored, so a
 newer lib.sh never breaks an older report.
+
+Arms named `d<depth>-kv<type>` (>= 4 of them) also render as one depth x KV matrix, and `drift-*`
+arms print their ratio against the twin they re-run. Both are extra tables: the per-arm and A/B
+tables a baseline ledger produces are unchanged.
 """
 import argparse
 import importlib.util
@@ -46,6 +50,89 @@ def table(headers, rows):
     w = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(headers)]
     line = lambda cs: "  ".join(c.ljust(w[i]) for i, c in enumerate(cs)).rstrip()
     return [line(headers), line(["-" * n for n in w])] + [line(r) for r in rows]
+
+
+SWEEP_ARM = re.compile(r"^d(\d+)-kv(.+)$")
+DRIFT_ARM = re.compile(r"^drift-(.+)$")
+KV_ORDER = {"f16": 0, "bf16": 1, "q8_0": 2, "q4_0": 3}
+
+
+def arm_stat(groups, arm):
+    """Median and n for one arm over all its depths, or None if it never produced a tps."""
+    gs = [g for (a, _), g in groups.items() if a == arm]
+    vals = [v for g in gs for v in g["vals"]]
+    if not vals:
+        return None
+    return {"median": statistics.median(vals), "n": sum(g["n"] for g in gs)}
+
+
+def sweep_view(groups, arms):
+    """`d<depth>-kv<type>` arms as a grid; `drift-<arm>` paired with the twin it re-runs."""
+    cells = {}
+    for arm in arms:
+        if DRIFT_ARM.match(arm):
+            continue
+        m = SWEEP_ARM.match(arm)
+        if not m:
+            continue
+        st = arm_stat(groups, arm)
+        if st:
+            cells[(int(m.group(1)), m.group(2))] = dict(st, arm=arm)
+    drift = []
+    for arm in arms:
+        m = DRIFT_ARM.match(arm)
+        if not m:
+            continue
+        twin = m.group(1)
+        st, tst = arm_stat(groups, arm), arm_stat(groups, twin)
+        drift.append({"arm": arm, "twin": twin,
+                      "drift_med": st and st["median"], "twin_med": tst and tst["median"],
+                      "ratio": (st["median"] / tst["median"])
+                      if st and tst and tst["median"] else None})
+    return {"cells": cells, "depths": sorted({d for d, _ in cells}),
+            "kvs": sorted({kv for _, kv in cells}, key=lambda k: (KV_ORDER.get(k, 99), k)),
+            "drift": drift}
+
+
+def shards(model):
+    """Shard 1 plus its siblings by name (gguf-split keeps one prefix); [] if not on this host."""
+    p = Path(model)
+    if not p.is_file():
+        return []
+    base = re.sub(r"-0000\d+-of-0000\d+\.gguf$", "", p.name)
+    return sorted(str(q) for q in p.parent.glob(base + "-*.gguf")) or [str(p)]
+
+
+def depth_roofline(root, spec, model, depths, kvs):
+    """(depth, kv) -> t/s from tools/roofline_depth.py, plus the reason when it cannot run.
+
+    The denominator is the depth-correct read: weights + the KV a token gathers + the indexer
+    scan, so the % grid can be quoted at every depth. When the tool or the model file is missing
+    the caller prints the reason instead of a percentage.
+    """
+    src = root / "tools" / "roofline_depth.py"
+    if not src.is_file():
+        return {}, "tools/roofline_depth.py is not in this checkout"
+    paths = shards(model) if model else []
+    if not paths:
+        return {}, "no model file in the ledger or not on this host"
+    try:
+        mspec = importlib.util.spec_from_file_location("kraker_roofline", src)
+        mod = importlib.util.module_from_spec(mspec)
+        mspec.loader.exec_module(mod)
+        bw = num(spec.get("bw_measured_gbs"))
+        args = mod.parse_args([paths[0]] + (["--bw", str(bw)] if bw else []))
+        geo = mod.derive(paths, mod.metadata(paths), args)
+        weights = mod.weights_from_gguf_info(paths, args.bw)["active_gb_per_token"] * mod.GB
+        out = {}
+        for d in depths:
+            for kv in kvs:
+                if kv in mod.KV_BPE:
+                    read = (weights + mod.read_bytes_per_token(geo, d, mod.KV_BPE[kv])) / mod.GB
+                    out[(d, kv)] = args.bw / read
+        return out, ""
+    except (Exception, SystemExit) as e:  # a missing model or a changed tool is a note, not a crash
+        return {}, "tools/roofline_depth.py failed: %s: %s" % (type(e).__name__, e)
 
 
 def matrix_rows(root):
@@ -154,10 +241,19 @@ def summarize(root=REPO):
         elif len(arms) > 2:
             warnings.append("%d arms: ratio shown for the two with the lowest pass order" % len(arms))
         fps = [r for r in cr if r.get("kind") == "fingerprint"] or cr
+        spec = matrix.get(combo) or {}
+        sweep = sweep_view(groups, arms)
+        rooflines, note = {}, ""
+        # the depth-correct denominator reads GGUF headers: only pay for it when a sweep exists
+        if len(sweep["cells"]) >= 4 and num(spec.get("roofline_tps")):
+            model = next((r.get("model") for r in cr if r.get("model")), None)
+            rooflines, note = depth_roofline(root, spec, model, sweep["depths"], sweep["kvs"])
         data["combos"][combo] = {
             "files": sorted({r["_file"] for r in cr}), "rows": cr, "arms": arms,
             "groups": groups, "depths": depths, "seq": seq, "ab": ab, "warnings": warnings,
-            "roofline": num((matrix.get(combo) or {}).get("roofline_tps")),
+            "roofline": num(spec.get("roofline_tps")),
+            "sweep": sweep if len(sweep["cells"]) >= 4 else None,
+            "drift": sweep["drift"], "rooflines": rooflines, "roofline_note": note,
             "newest": max(fps, key=lambda r: str(r.get("ts", ""))),
         }
     return data
@@ -198,6 +294,34 @@ def render(data, only=None, md=False):
                          [[d, c["seq"][d], f2(c["groups"][(A, d)]["median"]),
                            f2(c["groups"][(B, d)]["median"]), "%.3f" % r]
                           for d, (_, _, r) in sorted(c["ab"].items())])
+        if c.get("sweep"):
+            sw = c["sweep"]
+            cell = lambda d, kv: ("%s (%d)" % (f2(sw["cells"][(d, kv)]["median"]),
+                                               sw["cells"][(d, kv)]["n"])
+                                 if (d, kv) in sw["cells"] else "-")
+            out += ["", "depth x KV: median tps_tg (n); \"-\" = arm absent from the ledger, "
+                       "not zero"]
+            out += table(["depth"] + sw["kvs"],
+                          [[d] + [cell(d, kv) for kv in sw["kvs"]] for d in sw["depths"]])
+            if c["rooflines"]:
+                pct = lambda d, kv: ("%.1f%%" % (100.0 * sw["cells"][(d, kv)]["median"]
+                                                 / c["rooflines"][(d, kv)])
+                                     if (d, kv) in sw["cells"] and (d, kv) in c["rooflines"]
+                                     else "-")
+                out += ["", "matrix % of roofline (depth-correct: weights + KV gather + "
+                            "indexer scan, tools/roofline_depth.py)"]
+                out += table(["depth"] + sw["kvs"],
+                             [[d] + [pct(d, kv) for kv in sw["kvs"]] for d in sw["depths"]])
+            elif c["roofline"]:
+                out.append("matrix %% of roofline not quoted: %s" % (c["roofline_note"] or
+                                                                   "no depth-correct roofline"))
+        if c.get("drift"):
+            out += ["", "drift re-runs: drift/twin < 1 means the re-run was slower, i.e. a "
+                        "thermal ramp, not a KV-type effect"]
+            out += table(["drift arm", "twin", "twin median", "drift median", "drift/twin"],
+                         [[x["arm"], x["twin"], f2(x["twin_med"]), f2(x["drift_med"]),
+                           "%.3f" % x["ratio"] if x["ratio"] is not None else "-"]
+                          for x in c["drift"]])
         out.append("")
         if c["roofline"]:
             rows = []
@@ -237,7 +361,9 @@ def write_combo(root, data, combo, out):
 
 def self_test():
     """Fixture 1: the protocol schema (arm_order), 6 lines, 2 arms x 3, one hot.
-    Fixture 2: what bench/run.sh actually writes (pass + order + a fingerprint line)."""
+    Fixture 2: what bench/run.sh actually writes (pass + order + a fingerprint line).
+    Fixture 3: a full 4x3 depth x KV sweep plus two drift re-runs.
+    Fixture 4: the same sweep with one arm missing: that cell must print `-`, never 0."""
     fails = []
 
     def chk(cond, msg):
@@ -280,6 +406,8 @@ def self_test():
         chk(not any("<3" in w for w in c["warnings"]), "no <3 samples warning at 3 runs per arm")
         chk(abs(100.0 * 38.0 / 80.0 - 47.5) < 1e-9 and "47.5%" in text,
             "efficiency 38/80 == 47.5% (roofline_tps read from matrix.yaml)")
+        chk(c["sweep"] is None and "depth x KV" not in text,
+            "two arms only: no matrix view, the baseline tables are unchanged")
         out = root / "combos" / "synth" / "RESULTS.md"
         out.parent.mkdir(parents=True)
         write_combo(root, data, "synth", out)
@@ -312,6 +440,74 @@ def self_test():
         chk(c2["seq"][0] == "A,B,B,A", "run.sh shape: observed order A,B,B,A")
         chk(abs(c2["ab"][0][2] - 1.1) < 1e-9, "run.sh shape: B/A == 1.100 (44/40)")
         chk(any("<3" in w for w in c2["warnings"]), "run.sh shape: 2 samples triggers the <3 warning")
+
+        # fixture 3: 4 depths x 3 KV types, one line per arm (-r 3), two drift re-runs
+        sroot = Path(td) / "sweep"
+        (sroot / RAW).mkdir(parents=True)
+        (sroot / "matrix.yaml").write_text(
+            "combos:\n  - id: sweep\n    model: synth\n    roofline_tps: 80\n")
+        slines = []
+
+        def sline(arm, d, tps, **kw):
+            slines.append(dict({"ts": "2026-12-13T12:%02d:00" % len(slines), "combo": "sweep",
+                                "arm": arm, "depth": d, "tps_tg": tps, "reps": 3,
+                                "hot": False, "pass": 1}, **kw))
+
+        for i, d in enumerate((0, 4096, 16384, 32768)):
+            for j, kv in enumerate(("f16", "q8_0", "q4_0")):
+                sline("d%d-kv%s" % (d, kv), d, 30.0 - 2.0 * i - 0.5 * j)
+        sline("drift-d0-kvf16", 0, 27.0)   # same config as d0-kvf16 (30.0), re-run late
+        sline("drift-d0-kvq4_0", 0, 26.1)  # same config as d0-kvq4_0 (29.0), re-run late
+        (sroot / RAW / "sweep.jsonl").write_text("\n".join(json.dumps(x) for x in slines) + "\n")
+        d3 = summarize(sroot)
+        t3 = render(d3)
+        c3 = d3["combos"]["sweep"]
+        print("\n" + t3)
+        sw = c3["sweep"]
+        chk(sw is not None and len(sw["cells"]) == 12, "4x3 sweep: 12 matrix cells")
+        chk(sw["depths"] == [0, 4096, 16384, 32768] and sw["kvs"] == ["f16", "q8_0", "q4_0"],
+            "matrix rows are depths, columns are KV types")
+        chk(sw["cells"][(0, "q4_0")]["median"] == 29.0 and sw["cells"][(0, "q4_0")]["n"] == 3,
+            "cell (depth 0, q4_0) == 29.00 with n == 3")
+        chk("drift re-runs" in t3 and "A/B" in t3,
+            "sweep: drift table prints and the old A/B table still does")
+        chk(len(c3["drift"]) == 2 and abs(c3["drift"][0]["ratio"] - 0.9) < 1e-9,
+            "drift-d0-kvf16 / d0-kvf16 == 0.900 (27.0/30.0)")
+        chk("0.900" in t3 and abs(c3["drift"][1]["ratio"] - 0.9) < 1e-9,
+            "drift ratio printed for both re-runs (26.1/29.0 == 0.900)")
+        chk("not quoted: tools/roofline_depth.py is not in this checkout" in t3,
+            "no depth-correct roofline: says so instead of inventing a denominator")
+        c3["rooflines"] = {(d, kv): 80.0 for (d, kv) in sw["cells"]}
+        t3b = render(d3)
+        chk("37.5%" in t3b and "28.8%" in t3b,
+            "matrix % of roofline: 30.0/80 == 37.5%, 23.0/80 == 28.8%")
+        out3 = sroot / "combos" / "sweep" / "RESULTS.md"
+        out3.parent.mkdir(parents=True)
+        write_combo(sroot, d3, "sweep", out3)
+        md3 = out3.read_text()
+        chk(all(s in md3 for s in ("depth x KV", "matrix % of roofline", "drift re-runs")),
+            "--write carries the matrix and drift tables into RESULTS.md")
+
+        # fixture 4: one arm absent -> that cell is '-', not 0
+        proot = Path(td) / "partial"
+        (proot / RAW).mkdir(parents=True)
+        plines = []
+        for d, kv in ((0, "f16"), (0, "q8_0"), (0, "q4_0"), (4096, "f16"), (4096, "q8_0")):
+            plines.append({"ts": "2026-12-13T13:00:0%d" % len(plines), "combo": "part",
+                           "arm": "d%d-kv%s" % (d, kv), "depth": d, "tps_tg": 30.0,
+                           "reps": 3, "hot": False})
+        (proot / RAW / "part.jsonl").write_text("\n".join(json.dumps(x) for x in plines) + "\n")
+        (proot / "matrix.yaml").write_text("combos:\n  - id: part\n    roofline_tps: 80\n")
+        d4 = summarize(proot)
+        t4 = render(d4)
+        print("\n" + t4)
+        c4 = d4["combos"]["part"]
+        chk((4096, "q4_0") not in c4["sweep"]["cells"], "absent arm produces no cell")
+        rows = t4.split("depth x KV: median tps_tg")[1].split("\n\n")[0].splitlines()
+        row = next(r for r in rows if r.strip().startswith("4096"))
+        cols = re.split(r"\s{2,}", row.strip())
+        chk(cols[0] == "4096" and cols[-1] == "-",
+            "missing cell prints '-' in the depth-4096 row, not 0")
     print("")
     print("self-test: %s" % ("PASS" if not fails else "FAIL (%d)" % len(fails)))
     return 1 if fails else 0

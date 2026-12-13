@@ -13,7 +13,7 @@ stage-3 sweep is a loop you write** (§4).
 | `bench/run.sh` | one measurement session, A/B interleaved, one JSON line per llama-bench test | `results/raw/<combo>-<utc>.jsonl` |
 | `bench/gate.sh` | PROTOCOL §6 gates: op suite, perplexity vs `expected.json`, KLD vs `results/kl-base.bin` | `results/gate-{ops,perplexity,kld}.log` |
 | `bench/golden.sh` | 32 greedy tokens + hashed log-probs, diffable by a stranger | stdout JSON; `results/golden.json` with `--write` |
-| `bench/report.py` | tables from the raw lines: medians, A/B ratio, roofline efficiency | stdout; `combos/<combo>/RESULTS.md` with `--write` |
+| `bench/report.py` | tables from the raw lines: medians, A/B ratio, roofline efficiency, depth x KV matrix, drift re-runs | stdout; `combos/<combo>/RESULTS.md` with `--write` |
 | `tools/probe.sh` | measured stream bandwidth — the only legal roofline denominator | `/tmp/kraker-probe` |
 | `tools/gguf_info.py` | GGUF header -> geometry, bytes per token, ceiling | stdout JSON |
 
@@ -98,11 +98,29 @@ samples per arm the report warns instead of quoting a number.
 
     python3 bench/report.py                            # every combo in results/raw
     python3 bench/report.py --write p40-qwen4-35b-a3b  # combos/<combo>/RESULTS.md
-    python3 bench/report.py --self-test                # asserts medians, ratio, order, hot warning
+    python3 bench/report.py --self-test                # asserts medians, ratio, order, hot warning,
+                                                       # the 4x3 matrix, a missing cell, a drift pair
 
 The written file carries the protocol id, the newest raw fingerprint (the whole JSON record) and the
 provenance line; regenerate it, never edit it by hand. Raw is the source: unknown fields pass
 through, NaN tps is excluded with a warning, only `depth 0` gets a roofline verdict.
+
+A sweep ledger whose arms are named `d<depth>-kv<type>` gets two extra tables; a baseline ledger
+prints exactly what it printed before, because the matrix needs >= 4 matching arms:
+
+    depth x KV: median tps_tg (n); "-" = arm absent from the ledger, not zero
+    depth  f16        q8_0       q4_0
+    0      28.01 (3)  26.72 (3)  25.90 (3)
+    4096   29.38 (3)  26.83 (3)  28.00 (3)
+
+Rows are depths, columns KV types, so the whole sweep reads as one table (PROTOCOL §7: still a
+sorting device, not a claim). The second grid is the same cells as % of roofline, divided by the
+depth-correct read (`tools/roofline_depth.py`: weights + KV gather + indexer scan); that has to read
+the GGUF headers, so it is computed only when a sweep exists, and when the tool or the model file is
+missing the report says which instead of quoting a denominator it made up. Arms named `drift-<arm>`
+print a drift table against the twin they re-run: `drift/twin < 1` means the later run was slower,
+i.e. a thermal ramp, not a depth or KV effect. `--write` puts both tables in RESULTS.md, still from
+`results/raw` only.
 
 ## 4. Stage 3 — sweep (2-4 GPU-h)
 
