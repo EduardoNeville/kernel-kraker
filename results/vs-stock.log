@@ -1,0 +1,14 @@
+18:43:35 vs-stock: model Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf, 3 requests of 256 tokens, first discarded
+18:43:35 pass 1  stock  (bin /home/eduardoneville/pkgs/src/llama.cpp-base/build/bin, mtp=no, start 24 C)
+18:44:42    stock: rates [54.98,27.43,82.96,26.75,78.41,26.27]  end 38 C  no-draft-line
+18:44:42 pass 2  fork  (bin /home/eduardoneville/pkgs/src/llama.cpp-p40/build/bin, mtp=no, start 37 C)
+18:45:48    fork: rates [93.48,23.20,136.71,23.86,136.84,26.19]  end 45 C  no-draft-line
+18:45:48 pass 3  fork+mtp  (bin /home/eduardoneville/pkgs/src/llama.cpp-p40/build/bin, mtp=yes, start 43 C)
+18:46:46    fork+mtp: rates [60.16,32.37,131.84,33.55,136.45,31.50]  end 49 C  draft acceptance = 0.42943 (  143 accepted /   333 generated)
+18:46:46 pass 4  stock+mtp  (bin /home/eduardoneville/pkgs/src/llama.cpp-base/build/bin, mtp=yes, start 48 C)
+18:47:50    stock+mtp: rates [39.23,32.07,77.91,33.75,65.24,32.14]  end 54 C  draft acceptance = 0.46250 (  148 accepted /   320 generated)
+18:47:50 pass 5  fork  (bin /home/eduardoneville/pkgs/src/llama.cpp-p40/build/bin, mtp=no, start 52 C)
+18:48:49    fork: rates [78.46,25.34,152.45,27.30,133.02,25.16]  end 56 C  no-draft-line
+18:48:49 pass 6  stock  (bin /home/eduardoneville/pkgs/src/llama.cpp-base/build/bin, mtp=no, start 54 C)
+18:49:54    stock: rates [59.23,28.16,89.91,30.21,85.54,30.03]  end 59 C  no-draft-line
+18:49:54 done; see results/vs-stock.log and /tmp/vs-stock-keep-*.log
