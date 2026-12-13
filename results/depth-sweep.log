@@ -1,0 +1,181 @@
+14:47:18 sweep start: base args '-ngl 999 -fa on -ot per_layer_token_embd=CPU'
+14:47:18 bin /home/eduardoneville/pkgs/src/llama.cpp-p40/build/bin
+14:47:18 model /home/eduardoneville/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf
+14:47:18 == d0-kvf16
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 43 C (> 30); this run is labelled hot, not a baseline
+cool: 43 C (want <= 45 C, 0s of 600s)
+pass 1/1 d0-kvf16: starts at 43 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d0-kvf16 d0: 43 -> 47 C, 1303 -> 1531 MHz, pp null tg 28.009471 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T144718Z.jsonl
+14:50:53    rc=0  215s
+14:50:53 == d0-kvq8_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 47 C (> 30); this run is labelled hot, not a baseline
+cool: 45 C (want <= 45 C, 0s of 600s)
+pass 1/1 d0-kvq8_0: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d0-kvq8_0 d0: 45 -> 48 C, 1303 -> 1531 MHz, pp null tg 26.715568 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T145053Z.jsonl
+14:55:01    rc=0  248s
+14:55:01 == d0-kvq4_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 48 C (> 30); this run is labelled hot, not a baseline
+cool: 45 C (want <= 45 C, 0s of 600s)
+pass 1/1 d0-kvq4_0: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d0-kvq4_0 d0: 45 -> 49 C, 1303 -> 1531 MHz, pp null tg 25.902874 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T145501Z.jsonl
+14:58:55    rc=0  234s
+14:58:55 == d4096-kvf16
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 49 C (> 30); this run is labelled hot, not a baseline
+cool: 46 C (want <= 45 C, 0s of 600s)
+cool: 45 C (want <= 45 C, 15s of 600s)
+pass 1/1 d4096-kvf16: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d4096-kvf16 d4096: 45 -> 51 C, 1303 -> 1531 MHz, pp null tg 29.375975 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T145855Z.jsonl
+15:02:52    rc=0  237s
+15:02:52 == d4096-kvq8_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 50 C (> 30); this run is labelled hot, not a baseline
+cool: 46 C (want <= 45 C, 0s of 600s)
+cool: 46 C (want <= 45 C, 15s of 600s)
+cool: 46 C (want <= 45 C, 30s of 600s)
+cool: 46 C (want <= 45 C, 45s of 600s)
+cool: 46 C (want <= 45 C, 60s of 600s)
+cool: 46 C (want <= 45 C, 75s of 600s)
+cool: 46 C (want <= 45 C, 90s of 600s)
+cool: 46 C (want <= 45 C, 105s of 600s)
+cool: 45 C (want <= 45 C, 120s of 600s)
+pass 1/1 d4096-kvq8_0: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d4096-kvq8_0 d4096: 45 -> 51 C, 1303 -> 1531 MHz, pp null tg 26.831619 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T150252Z.jsonl
+15:08:23    rc=0  331s
+15:08:23 == d4096-kvq4_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 51 C (> 30); this run is labelled hot, not a baseline
+cool: 46 C (want <= 45 C, 0s of 600s)
+cool: 46 C (want <= 45 C, 15s of 600s)
+cool: 46 C (want <= 45 C, 30s of 600s)
+cool: 46 C (want <= 45 C, 45s of 600s)
+cool: 46 C (want <= 45 C, 60s of 600s)
+cool: 46 C (want <= 45 C, 75s of 600s)
+cool: 46 C (want <= 45 C, 90s of 600s)
+cool: 46 C (want <= 45 C, 105s of 600s)
+cool: 46 C (want <= 45 C, 120s of 600s)
+cool: 45 C (want <= 45 C, 135s of 600s)
+pass 1/1 d4096-kvq4_0: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d4096-kvq4_0 d4096: 46 -> 51 C, 1303 -> 1531 MHz, pp null tg 28.004289 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T150823Z.jsonl
+15:14:19    rc=0  356s
+15:14:19 == d16384-kvf16
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 50 C (> 30); this run is labelled hot, not a baseline
+cool: 46 C (want <= 45 C, 0s of 600s)
+cool: 46 C (want <= 45 C, 15s of 600s)
+cool: 46 C (want <= 45 C, 30s of 600s)
+cool: 46 C (want <= 45 C, 45s of 600s)
+cool: 46 C (want <= 45 C, 60s of 600s)
+cool: 46 C (want <= 45 C, 75s of 600s)
+cool: 46 C (want <= 45 C, 90s of 600s)
+cool: 46 C (want <= 45 C, 105s of 600s)
+cool: 46 C (want <= 45 C, 120s of 600s)
+cool: 46 C (want <= 45 C, 135s of 600s)
+cool: 45 C (want <= 45 C, 150s of 600s)
+pass 1/1 d16384-kvf16: starts at 45 C (cold)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d16384-kvf16 d16384: 45 -> 56 C, 1303 -> 1531 MHz, pp null tg 26.526489 t/s
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T151419Z.jsonl
+15:20:46    rc=0  387s
+15:20:46 == d16384-kvq8_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 56 C (> 30); this run is labelled hot, not a baseline
+cool: 48 C (want <= 45 C, 0s of 600s)
+cool: 48 C (want <= 45 C, 15s of 600s)
+cool: 48 C (want <= 45 C, 30s of 600s)
+cool: 48 C (want <= 45 C, 45s of 600s)
+cool: 47 C (want <= 45 C, 60s of 600s)
+cool: 47 C (want <= 45 C, 75s of 600s)
+cool: 47 C (want <= 45 C, 90s of 600s)
+cool: 47 C (want <= 45 C, 105s of 600s)
+cool: 47 C (want <= 45 C, 120s of 600s)
+cool: 47 C (want <= 45 C, 135s of 600s)
+cool: 47 C (want <= 45 C, 150s of 600s)
+cool: 46 C (want <= 45 C, 165s of 600s)
+cool: 46 C (want <= 45 C, 180s of 600s)
+cool: 46 C (want <= 45 C, 195s of 600s)
+cool: 46 C (want <= 45 C, 210s of 600s)
+cool: 46 C (want <= 45 C, 225s of 600s)
+cool: 46 C (want <= 45 C, 240s of 600s)
+cool: 46 C (want <= 45 C, 255s of 600s)
+cool: 46 C (want <= 45 C, 270s of 600s)
+cool: 46 C (want <= 45 C, 285s of 600s)
+cool: 46 C (want <= 45 C, 300s of 600s)
+cool: 46 C (want <= 45 C, 315s of 600s)
+cool: 46 C (want <= 45 C, 330s of 600s)
+cool: 45 C (want <= 45 C, 345s of 600s)
+pass 1/1 d16384-kvq8_0: starts at 46 C (NOT-COLD)
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 22905 MiB):
+  Device 0: Tesla P40, compute capability 6.1, VMM: yes, VRAM: 22905 MiB
+pass 1/1 d16384-kvq8_0 d16384: 45 -> 56 C, 1303 -> 1531 MHz, pp null tg 27.779651 t/s  << NOT COLD, not publishable
+wrote /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T152046Z.jsonl
+WARNING: at least one pass started hotter than 45 C, so the arms were not measured from the same card state.
+WARNING: this A/B is NOT publishable (PROTOCOL §2); the numbers stay in /home/eduardoneville/research/aird/kernel-kraker/results/raw/p40-qwen4-35b-a3b-20261213T152046Z.jsonl labelled pass_cold=false.
+15:30:22    rc=2  576s
+15:30:22 == d16384-kvq4_0
+WARNING: --engine-args overrides combos/p40-qwen4-35b-a3b/engine-args.txt
+WARNING: card is at 56 C (> 30); this run is labelled hot, not a baseline
+cool: 48 C (want <= 45 C, 0s of 600s)
+cool: 48 C (want <= 45 C, 15s of 600s)
+cool: 48 C (want <= 45 C, 30s of 600s)
+cool: 48 C (want <= 45 C, 45s of 600s)
+cool: 48 C (want <= 45 C, 60s of 600s)
+cool: 47 C (want <= 45 C, 75s of 600s)
+cool: 47 C (want <= 45 C, 90s of 600s)
+cool: 47 C (want <= 45 C, 105s of 600s)
+cool: 47 C (want <= 45 C, 120s of 600s)
+cool: 47 C (want <= 45 C, 135s of 600s)
+cool: 47 C (want <= 45 C, 150s of 600s)
+cool: 46 C (want <= 45 C, 165s of 600s)
+cool: 46 C (want <= 45 C, 180s of 600s)
+cool: 46 C (want <= 45 C, 195s of 600s)
+cool: 46 C (want <= 45 C, 210s of 600s)
+cool: 46 C (want <= 45 C, 225s of 600s)
+cool: 46 C (want <= 45 C, 240s of 600s)
+cool: 47 C (want <= 45 C, 255s of 600s)
+cool: 53 C (want <= 45 C, 270s of 600s)
+cool: 60 C (want <= 45 C, 285s of 600s)
+cool: 65 C (want <= 45 C, 300s of 600s)
+cool: 69 C (want <= 45 C, 315s of 600s)
+cool: 67 C (want <= 45 C, 330s of 600s)
+cool: 62 C (want <= 45 C, 345s of 600s)
+cool: 61 C (want <= 45 C, 360s of 600s)
+cool: 59 C (want <= 45 C, 375s of 600s)
+cool: 58 C (want <= 45 C, 390s of 600s)
+cool: 57 C (want <= 45 C, 405s of 600s)
+cool: 56 C (want <= 45 C, 420s of 600s)
+cool: 55 C (want <= 45 C, 435s of 600s)
+cool: 55 C (want <= 45 C, 450s of 600s)
+cool: 54 C (want <= 45 C, 465s of 600s)
+cool: 53 C (want <= 45 C, 480s of 600s)
+cool: 53 C (want <= 45 C, 495s of 600s)
+cool: 52 C (want <= 45 C, 510s of 600s)
+cool: 52 C (want <= 45 C, 525s of 600s)
+cool: 51 C (want <= 45 C, 540s of 600s)
+cool: 51 C (want <= 45 C, 555s of 600s)
+cool: 50 C (want <= 45 C, 570s of 600s)
+cool: 50 C (want <= 45 C, 585s of 600s)
+cool: 50 C (want <= 45 C, 600s of 600s)
+kraker_wait_cool: run ABANDONED: card stayed above 45 C for 600s. The card is fine; the numbers would not be a baseline (PROTOCOL §2). Nothing was measured.

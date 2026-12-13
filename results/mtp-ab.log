@@ -1,0 +1,14 @@
+16:07:42 MTP A/B: model Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf, sidecar mtp-Qwen4-35B-A3B-Q8_0.gguf, 3 requests of 256 tokens, first discarded
+16:07:42 pass 1 arm base: starting
+16:08:47 pass 1 arm base: done  no draft line
+16:08:47 pass 2 arm mtp: starting
+16:09:41 pass 2 arm mtp: done  draft acceptance = 0.42943 (  143 accepted /   333 generated)
+16:09:41 pass 3 arm mtp: starting
+16:10:52 pass 3 arm mtp: done  draft acceptance = 0.42943 (  143 accepted /   333 generated)
+16:10:52 pass 4 arm base: starting
+16:11:46 pass 4 arm base: done  no draft line
+16:11:46 pass 5 arm base: starting
+16:12:34 pass 5 arm base: done  no draft line
+16:12:34 pass 6 arm mtp: starting
+16:13:22 pass 6 arm mtp: done  draft acceptance = 0.42943 (  143 accepted /   333 generated)
+16:13:22 done; logs /tmp/mtp-ab-keep-*.log, summary in results/mtp-ab.log
