@@ -79,6 +79,7 @@ are the ones in `docs/PROTOCOL.md` and in the P40 fork's `tools/gate.sh`.
 | `docs/PROTOCOL.md` | measurement rules; a published number is worthless without them |
 | `docs/UPSTREAM.md` | upstream merge policy and the patch-stack discipline |
 | `docs/STRATEGY.md` | what the negative results mean for the programme, and the decision rule for spending a week on a combo |
+| `docs/KERNEL-PLAN.md` | how the fork gets faster than stock: Phase 0 localise the 12%, Phase 1 remove it, Phase 2 the four ranked kernel targets with pass thresholds |
 | `matrix.yaml` | model x card -> engine, quant, status; the only dashboard |
 | `research/` | eleven reports: engines, cards, quants, the P40 method, Strata, RunPod, legal, demand, competitors, prior art |
 | `research/INDEX.md` | the ten findings that changed the plan |
