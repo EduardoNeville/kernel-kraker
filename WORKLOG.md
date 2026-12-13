@@ -491,3 +491,32 @@ median alone.
 Also this step: `bench/report.py` grew depth x KV matrix and drift views with a baseline-identical
 regression diff; `docs/QUEUE.md` ranks the next six combos and marks the two that fail the strategy rule;
 `bench/rent/` (dry-run default) and the MTP runbook were committed.
+
+## 2026-12-13 - step 16: the fork's deficit is two of its own fusions, and it is not the kernels
+
+The goal is a fork that is faster than stock, not one that explains why it is slower. Chain of evidence:
+
+1. **Phase 0** (`docs/PROFILE-STOCK-2026-12-13.md`): both builds profiled back to back, same command. The
+   fork's kernels are **faster** (1621 vs 1694 ms per run) with **fewer launches** (2372 vs 2414/token)
+   and it is still 12% slower end to end: 70.5% GPU busy vs 83.8%.
+2. **CUDA graphs are not the answer.** `GGML_CUDA_GRAPHS_PRE_VOLTA` unset means graphs are disabled on
+   Pascal (`ggml-cuda.cu:6514-6529`), and the log confirms `disabling CUDA graphs due to GPU
+   architecture` - so the fork runs the plain launch path, like stock. A proper interleaved A/B with
+   graphs forced on (`=3`) changed nothing (ratio 0.992), and the traces show zero `cudaGraph*` calls.
+   The fork's own docs claim `=3` is the default; it is not.
+3. **Gap analysis** (`docs/GAP-ANALYSIS.md`, 75,569 and 71,560 gaps intersected with the CUDA API trace):
+   93.4% of the fork's extra idle is in 50 us-1 ms gaps and **78% of it has no CUDA call in flight** - it
+   is plain C++ in the dispatch loop, not the launch path and not sync points.
+4. **Two sites account for all of it** (+731.7 ms of the +768 ms):
+
+| site | fork host cost to enqueue | stock | over the run |
+|---|---|---|---|
+| `quantize_q8_1` after `dsv4_hc_pre_f32`, bimodal (958 at ~424 us, 932 at ~21 us) | **266.9 us** | 10.3 us | **+484.9 ms** (63%) |
+| `ssm_conv_decode_fused_f32` | **139.6 us** | 13.0 us | **+246.8 ms** (32%), buys 1.15 ms of GPU |
+
+5.7 ms/token of host time, against a total deficit of 5.5-6 ms/token. The fork loses the wall clock by
+spending the CPU's time setting up two fusions that save microseconds on the GPU.
+
+Two fix agents are rewriting the host side of each: cache/hoist the per-call work, keep the numerics
+bit-identical, and if a fusion cannot be made cheap, gate it off - 1.9 ms/token is worth more than the
+1.15 ms of GPU it buys. Then the fork has to beat stock end to end, on an idle box, or it does not count.
