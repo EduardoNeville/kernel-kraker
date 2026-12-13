@@ -104,7 +104,6 @@ step() { # est_min label argv...
         fi
         if [ "$rc" = 2 ]; then HOT_STEP=1; fi
     fi
-    if [ "$DRY" = 1 ]; then rc=; fi   # nothing ran: null rc, not 0
     PLAN+=("$est"$'\t'"$label"$'\t'"$rc"$'\t'"$secs"$'\t'"${cmd% }")
 }
 
@@ -115,8 +114,9 @@ emit_plan() { # PLAN -> text table, or one JSON document when --json
 steps = []
 for line in sys.stdin:
     est, label, rc, secs, cmd = line.rstrip("\n").split("\t")
+    dry = sys.argv[3] == "1"   # nothing ran on a plan: rc and secs are unknown, not 0
     steps.append({"est_min": int(est), "label": label, "command": cmd,
-                  "rc": int(rc) if rc else None, "secs": int(secs) or None})
+                  "rc": None if dry else int(rc), "secs": None if dry else int(secs)})
 print(json.dumps({"combo": sys.argv[1], "profile": sys.argv[2], "dry_run": sys.argv[3] == "1",
                   "est_minutes": int(sys.argv[4]), "steps": steps}, sort_keys=True))' \
             "$COMBO" "$PROFILE" "$DRY" "$TOTAL"
@@ -124,6 +124,7 @@ print(json.dumps({"combo": sys.argv[1], "profile": sys.argv[2], "dry_run": sys.a
     fi
     [ "$DRY" = 1 ] && say "plan: combo $COMBO, profile $PROFILE"
     for line in "${PLAN[@]}"; do
+        # tab is IFS whitespace, so an empty field would shift every column: keep rc/secs filled
         IFS=$'\t' read -r est label rc secs cmd <<<"$line"
         if [ "$DRY" = 1 ]; then
             say "$(printf '%4s min  %s' "$est" "$label")"
