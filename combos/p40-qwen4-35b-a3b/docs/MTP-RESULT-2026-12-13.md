@@ -56,3 +56,28 @@ and the median is +18%.
 
 If it ships, the combo's headline becomes ~33.8 t/s at depth 0, i.e. **41.7%** of the 81.1 t/s roofline,
 against the 34.9% published today.
+
+## It is not output-identical, and the control says why
+
+The obvious claim for speculative decoding is "lossless": greedy verification should reproduce greedy
+decoding exactly. It does not here.
+
+| comparison | result |
+|---|---|
+| non-MTP, two requests on the same server, temp 0 | **identical** (1193 chars, sha `4ab088081360` twice) |
+| MTP vs non-MTP run 1 | **differs at character 302** (1161 vs 1193 chars of `reasoning_content`) |
+| MTP vs non-MTP run 2 | differs |
+
+So the non-MTP path is reproducible on this build, and the divergence is caused by MTP. The most likely
+mechanism is the one already measured elsewhere in this combo: the verify step runs four rows per
+launch instead of one, which changes the reduction order in the quantised matvecs, which flips an argmax
+in a near-tie. It is a numerics-level divergence, not a template or sampling bug - both texts are
+coherent and on-topic.
+
+**Consequence: MTP is not shipped as the default on this evidence.** The speed is real (+18.2% median)
+and the quality difference is small, but "small and unmeasured" is exactly what the protocol refuses to
+call neutral. The gate that would settle it is an accuracy comparison of the two paths - a task eval, or
+a KLD run if `llama-perplexity` ever grows `--spec-*` (it has none today, `tools/perplexity/`).
+
+Until then this is documented as: an optional path worth +14-28%, output-divergent at the numerics
+level, not a default, and not a quality claim in either direction.
