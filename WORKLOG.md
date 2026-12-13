@@ -423,3 +423,27 @@ the one class the profile pointed at and nobody has attacked yet.
 
 Corrected documents: `docs/CALIBRATION.md` (resolution table + a section naming the statistic error),
 `combos/.../docs/H1-VERDICT.md`, `packs/hc-q8/MANIFEST.md` (cross-reference).
+
+## 2026-12-12 - step 14 (in progress): the published number becomes true at depth
+
+Chosen over MTP, and the reasoning is in `docs/STRATEGY.md`: MTP is the bigger upside (20-40%) but it is
+a bet on a small draft head accepting tokens on a 3.25 bpw target - this fork already lost that bet once
+(0/1191 accepted). The depth sweep fixes a claim we already published, costs card time we own, and
+decides which lever comes next. Our own `docs/PROTOCOL.md` section 4 mandates tg128 at 0/4k/16k/32k; the
+bundle shipped depth 0 only and listed it as a limitation.
+
+Three agents: depth x KV sweep (GPU owner), `tools/roofline_depth.py`, README/RESULTS.
+
+**Correction issued mid-flight, before the agents could bake in a wrong model.** Qwen4's full-attention
+layers use Qwen Sparse Attention: each token gathers at most 2048 KV entries (512 blocks, compress
+ratio 4) regardless of depth, and the only depth-dependent term is the indexer scanning depth/4
+compressed blocks (~2 MiB/layer at 32k). So the depth-correct roofline is ~3.13 GB/token at 32k against
+3.09 at 0 - it barely moves. That makes the sweep discriminating instead of bookkeeping: a KV-type
+difference above 15% can only be a kernel-path change, and a throughput cliff at depth is indexer/gather
+plus launch overhead, not bytes.
+
+**A real defect caught by the docs agent:** `bench/report.py` globs `results/raw/*.jsonl`, so
+regenerating `RESULTS.md` would have imported the abandoned thermal session (the one where a 39 C pass
+read 15.99 t/s and looked like a -19% regression) and rewritten the published numbers. That file now
+lives in `results/raw/abandoned/` with a README saying why it is kept and why it must not be aggregated;
+`report.py` went back to the three valid sessions (baseline 28.32, 34.9%).
