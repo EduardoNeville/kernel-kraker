@@ -78,6 +78,7 @@ are the ones in `docs/PROTOCOL.md` and in the P40 fork's `tools/gate.sh`.
 | `docs/PROGRAM.md` | the design: tier model, engine selection, automation, costs, sequencing, risks |
 | `docs/PROTOCOL.md` | measurement rules; a published number is worthless without them |
 | `docs/UPSTREAM.md` | upstream merge policy and the patch-stack discipline |
+| `docs/STRATEGY.md` | what the negative results mean for the programme, and the decision rule for spending a week on a combo |
 | `matrix.yaml` | model x card -> engine, quant, status; the only dashboard |
 | `research/` | eleven reports: engines, cards, quants, the P40 method, Strata, RunPod, legal, demand, competitors, prior art |
 | `research/INDEX.md` | the ten findings that changed the plan |
