@@ -464,3 +464,30 @@ attention reads K and V (32k roofline 80.1 -> 79.5), and the indexer's resident 
 
 That is a falsifiable test of whether llama.cpp actually exploits QSA on sm_61, and the sweep running
 now is the experiment that decides it.
+
+## 2026-12-13 - step 15: two falsifiable predictions resolved, one positive lever found
+
+**Depth is not a lever, and the engine is sparse.** The decisive row (32k, f16 KV) read **28.74 t/s**
+against 28.01 at depth 0 - a TIE inside the 15% end-to-end resolution, and squarely on the *sparse*
+prediction (~27.9) rather than the dense one (~23.3). So llama.cpp does exploit Qwen Sparse Attention on
+sm_61: the 32k case does not read the whole cache. The depth-correct roofline moves 81.1 -> 79.5 t/s
+across that range, so the published 34.9% holds at depth - and "28 t/s at 0 and at 32k on a 24 GB card"
+is itself a claim worth publishing.
+
+The KV-type columns are within noise of each other (0k: f16 28.01, q8_0 26.72, q4_0 25.90; 4k: 29.38 /
+26.83 / 28.00). f16 is the *fastest*, not the smallest cache, which is the kernel-path effect predicted
+before the sweep started. The sweep's remaining cells (16k q4_0, 32k q8_0, 32k q4_0) were abandoned
+rather than paid for: each row cost 6-9 minutes, most of it cooling between passes, and the trend was
+already decided.
+
+**MTP: gate 0 passed and the lever is real.** Acceptance 0.42943 (143/333), mean accepted length 2.29,
+identical in every pass - against the fork's earlier 0/1191 on another model. Steady-state (first
+request discarded, 6 passes interleaved, `bench/mtp-ab.sh`): base median **28.58 t/s**, MTP **33.77 t/s**,
+**+18.2%**. One MTP pass read baseline speed with byte-identical draft statistics and a 13% slower eval
+time across the board - thermal, the same effect that produced the phantom -19% in step 5. So the range
+is 0 to +33%, median +18%; `docs/MTP-RESULT-2026-12-13.md` states it that way rather than quoting the
+median alone.
+
+Also this step: `bench/report.py` grew depth x KV matrix and drift views with a baseline-identical
+regression diff; `docs/QUEUE.md` ranks the next six combos and marks the two that fail the strategy rule;
+`bench/rent/` (dry-run default) and the MTP runbook were committed.
