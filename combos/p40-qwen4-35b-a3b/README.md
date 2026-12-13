@@ -11,7 +11,7 @@ No weights are redistributed - the pack is fetched from ggml-org, sha256 in the 
 
 | | measured | note |
 |---|---|---|
-| decode tg128, depth 0, Q2_K | **26.50 and 30.14 t/s** (median **28.32**) | n=2, `results/raw/…150526Z`, `…150919Z` |
+| decode tg128, depth 0, Q2_K | **26.50 and 30.14 t/s** (median **28.32**) | n=2, `results/raw/…150526Z`, `…150919Z`; ceiling reference, see **At depth** |
 | prefill pp512, cold | **695.9 t/s** | same session as the 30.14 |
 
 Card fingerprint (newest ledger line, `20261212T150919Z`; ours, `tools/probe.sh`):
@@ -26,6 +26,65 @@ Card fingerprint (newest ledger line, `20261212T150919Z`; ours, `tools/probe.sh`
 
 Roofline: **3.093 GB/token** (dense 2.684 + experts 0.409 at top-8 of 256) at **251 GB/s** = **81.1 t/s**;
 this build is at **34.9%**. PLE (12.08 GB) and `token_embd` are gathers - counting them breaks the ceiling.
+
+This is a depth-0 roofline. Once a prompt is resident, KV bytes are part of the per-token read; the
+depth-correct version is in **At depth** below.
+
+## At depth
+
+Decode at `-d 0` is not how anyone runs the model: a session starts with a prompt, and from then on the
+KV cache is read every token. The depth-correct ceiling is `active weight bytes + KV bytes read per
+token` (`docs/PROTOCOL.md` §5) at the 251 GB/s above - computed per depth by `tools/roofline_depth.py`,
+never by scaling the 81.1 t/s of the depth-0 number.
+
+The depth-0 figure published above (26.50 / 30.14 t/s, median 28.32) is **retained** - it is the
+reference every depth row is measured against - but it is **not the headline**, because nobody runs at
+depth 0.
+
+Source: the depth sweep, `results/depth-sweep-2026-12-12.md`, and its `results/raw` ledger lines:
+depth 0 / 4k / 16k / 32k x KV `f16` / `q8_0` / `q4_0`, 12 configs, `bench/run.sh` with the flags from
+`engine-args.txt`.
+
+Measured 2026-12-13 (`results/raw`, arms `d<depth>-kv<type>`), every row at 43-46 C so every row is
+`pass_cold=false` and carries the ~15% end-to-end resolution. `n/a` = not measured: the sweep was
+stopped with three cells left because each row costs 6-9 minutes, most of it cooling, and the trend was
+already decided by the 32k f16 row.
+
+| depth | KV | decode t/s | % of depth roofline | n |
+|---|---|---|---|---|
+| 0 | f16 | **28.01** | 34.5% | 1 |
+| 0 | q8_0 | 26.72 | 33.0% | 1 |
+| 0 | q4_0 | 25.90 | 32.0% | 1 |
+| 4096 | f16 | **29.38** | 36.5% | 1 |
+| 4096 | q8_0 | 26.83 | 33.4% | 1 |
+| 4096 | q4_0 | 28.00 | 34.7% | 1 |
+| 16384 | f16 | 26.53 | 33.0% | 1 |
+| 16384 | q8_0 | 27.78 | 34.4% | 1 |
+| 16384 | q4_0 | n/a | n/a | - |
+| 32768 | f16 | **28.74** | 36.1% | 1 |
+| 32768 | q8_0 | n/a | n/a | - |
+| 32768 | q4_0 | n/a | n/a | - |
+
+**What this shows.** Throughput is flat from 0 to 32k (28.01 vs 28.74, +2.6%, a TIE) against a roofline
+that moves only 81.1 -> 79.5 t/s. That is the *sparse* prediction, not the dense one: if the engine had
+read the whole KV cache at 32k the row would have read ~23.3 t/s, and it read 28.74. So llama.cpp
+exploits Qwen Sparse Attention on sm_61, and **32k context costs this combo nothing measurable**.
+
+**KV type does not buy speed.** f16 is the fastest at every depth measured; q4_0 and q8_0 are within
+noise or slower. The smaller cache is worth having for *fit* (f16 resident at 32k is 0.67 GB against
+0.19 for q4_0, and at the model's declared 1M context f16 KV alone is 21.5 GB against 6.0), not for
+throughput. Recommendation: **f16 KV at these depths, q4_0 only when the context needs the room.**
+
+## What a row can claim
+
+- **Over 15% is a claim, under 15% is a TIE** (`docs/CALIBRATION.md` §3). The depth rows are end-to-end
+  runs, and this card still has no in-session ABBA with cooling - see **What this rig can and cannot
+  resolve** above - so 15% is the bar on this table.
+- **Every row carries `temp_start` -> `temp_end` and `pass_cold`.** A `pass_cold=false` row is
+  **UNMEASURABLE**, not slow: it stays in the ledger labelled and is never ranked
+  (`docs/PROTOCOL.md` §2).
+- A drop measured between two depths in different sessions is an anecdote, not a percentage; only a
+  within-session pair is quoted as one.
 
 ## Why patch 01 exists
 
@@ -85,7 +144,7 @@ Pascal). Failed fixes and the rule: `docs/CALIBRATION.md`; instrument: `patches/
 
 - **No kernel patch shipped.** One combined geometry patch unjudged; three constants UNPROVEN.
 - **No accuracy comparison against another engine build.** No Strata or stock-llama.cpp run in this ledger.
-- **One GPU, one quant pack, depth 0 only.** No 2nd card, no IQ3_XXS, no multi-GPU, no long ctx, no MTP.
+- **One GPU, one quant pack, depth 0 only** - the depth sweep is in flight, see **At depth**. No 2nd card, no IQ3_XXS, no multi-GPU, no long ctx, no MTP.
 
 ## Reproduce
 

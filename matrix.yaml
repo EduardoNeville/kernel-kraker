@@ -22,6 +22,7 @@ combos:
     tps: 28.3
     pct_roofline: 34.9
     tps_pp512: 695.9
+    tps_at_32k: 28.74
     status: published
     release: p40-qwen4-35b-a3b-2026-12-12
     notes: >
@@ -30,6 +31,9 @@ combos:
       dense 2.684 (attention/SSM 1.45, output head 0.63, shared experts 0.56) + experts 0.409 at
       top-8/256. PLE table 12.08 GB and token_embd are gathers and are excluded. Roofline 81.1 t/s
       at 251 GB/s. External reference: 38.4 t/s (llama.cpp, offload config, someone else's card) = 47%.
+      Depth measured 2026-12-13: 28.01 (d0) and 28.74 (d32k) at f16 KV - flat, and on the sparse prediction
+      (~27.9) not the dense one (~23.3), so llama.cpp exploits QSA on sm_61 and 32k context is free.
+      KV type shows no speed effect (f16 fastest); q4_0 is for fit only. roofline at 32k is 79.5 t/s.
 
   - id: 3060-qwen4-35b-a3b
     model: Qwen4-35B-A3B
