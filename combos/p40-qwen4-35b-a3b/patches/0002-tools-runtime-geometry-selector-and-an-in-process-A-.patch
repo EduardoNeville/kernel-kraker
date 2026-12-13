@@ -1,0 +1,340 @@
+From 68c089e098fb26d57380bd88b38a6ff888882fb7 Mon Sep 17 00:00:00 2001
+From: EduardoNeville <eduardoneville82@gmail.com>
+Date: Sun, 13 Dec 2026 23:23:39 +0100
+Subject: [PATCH 2/3] tools: runtime geometry selector and an in-process A/B
+ for the P40
+
+KRAKER_MMVQ_GEOM (default 0 = shipping geometry, bit-identical) plus kraker_mmvq_geom_reload(), and
+p40-matvec --ab which times two variants microseconds apart in one process and scores the median of
+per-round ratios. Measurement only: the knob's sole caller is p40-matvec --ab, and the geometry stays a
+compile-time parameter (it is baked into __launch_bounds__). Exists because the P40 cannot lock clocks
+and varies 28-55% per invocation, so cross-process A/B cannot resolve a few percent.
+---
+ ggml/src/ggml-cuda/kraker-geom.h |  42 ++++++
+ tools/p40-matvec/matvec.cpp      | 223 +++++++++++++++++++++++++++----
+ 2 files changed, 236 insertions(+), 29 deletions(-)
+ create mode 100644 ggml/src/ggml-cuda/kraker-geom.h
+
+diff --git a/ggml/src/ggml-cuda/kraker-geom.h b/ggml/src/ggml-cuda/kraker-geom.h
+new file mode 100644
+index 000000000..0dc175878
+--- /dev/null
++++ b/ggml/src/ggml-cuda/kraker-geom.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++// Measurement-only selector for the sm_61 single-column mmvq geometry (mmvq.cu). The P40 cannot
++// lock clocks and its per-invocation variance is 25-46% (docs/CALIBRATION.md), so a 5-10% kernel
++// change is only visible if both variants are timed microseconds apart in one process.
++//
++// KRAKER_MMVQ_GEOM  0 (default) shipping geometry. An unset variable must never hand a user a
++//                               different kernel, so 0 is bit-identical to the code without this
++//                               file and any value outside 0..2 also falls back to 0.
++//                   1           q2_K/q3_K: two warps instead of four when there are few rows, so
++//                               the warps that start past the end of the K row do not exist.
++//                   2           on top of 1: four rows at few rows for the 32-value types (q8_0
++//                               and friends, which ignore that flag today) and eight rows for
++//                               q4_K/q5_K on the short-K path.
++//
++// The geometry is baked into each kernel's __launch_bounds__, shared arrays and accumulator count,
++// so it cannot become a runtime value inside the kernel -- the cached value below only decides
++// which instantiation the host launches.
++//
++// Nothing ships with a non-zero value: the knob has exactly one caller, `p40-matvec --ab`.
++#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 610
++
++#include <stdlib.h>
++
++static int kraker_mmvq_geom_value = -1; // -1: not read yet
++
++// Re-reads KRAKER_MMVQ_GEOM. Exists for measurement only. Defined here rather than inline so the
++// harness can link against it from the shared libraries.
++extern "C" void kraker_mmvq_geom_reload(void) {
++    const char * e = getenv("KRAKER_MMVQ_GEOM");
++    const int    v = e ? atoi(e) : 0;
++    kraker_mmvq_geom_value = (v < 0 || v > 2) ? 0 : v;
++}
++
++static inline int kraker_mmvq_geom(void) {
++    if (kraker_mmvq_geom_value < 0) {
++        kraker_mmvq_geom_reload();
++    }
++    return kraker_mmvq_geom_value;
++}
++
++#endif
+diff --git a/tools/p40-matvec/matvec.cpp b/tools/p40-matvec/matvec.cpp
+index b71974c08..3998d3ede 100644
+--- a/tools/p40-matvec/matvec.cpp
++++ b/tools/p40-matvec/matvec.cpp
+@@ -3,19 +3,37 @@
+ //   ./matvec <type> <K> <M> <ncols> [iters]
+ //   e.g. ./matvec q4_K 5120 17408 1
+ //
++//   ./matvec --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]
++//   e.g. ./matvec --ab 0 2 q8_0 2048 2048 1 40
++//
+ // Prints microseconds per call and the effective GB/s of the weight stream, so the number can be
+ // compared directly against the card's streaming ceiling (253 GB/s measured, see
+ // p40-docs/FINDINGS.md). Built against the same tree as the binaries it is compared with.
++//
++// --ab times two runtime mmvq geometries against each other *inside one process*: it sets
++// KRAKER_MMVQ_GEOM, calls kraker_mmvq_geom_reload(), and alternates A,B / B,A over the rounds so
++// any residual drift cancels. Per-invocation variance on this card is 25-46%
++// (results/calibration-2026-12-12.md), so an across-process A/B cannot resolve a 5-10% change;
++// in one process both arms see the same card state. The verdict is the median per-round ratio.
+ #include "ggml.h"
+ #include "ggml-alloc.h"
+ #include "ggml-backend.h"
+ 
++#include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <string>
+ #include <vector>
+ 
++// From ggml/src/ggml-cuda/kraker-geom.h (re-reads KRAKER_MMVQ_GEOM in a live process). Weak so a
++// build without the selector still links: --ab then refuses to run instead of timing one kernel
++// twice and reporting a beautiful TIE. It must be linked, not dlopen'd: ggml_backend_load_all()
++// opens the backend with RTLD_LOCAL (ggml-backend-dl.cpp:35), so add -L build/bin -lggml-cuda.
++extern "C" void kraker_mmvq_geom_reload(void) __attribute__((weak));
++
+ static ggml_type type_by_name(const char * s) {
+     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
+         if (strcmp(ggml_type_name((ggml_type) i), s) == 0) return (ggml_type) i;
+@@ -23,31 +41,31 @@ static ggml_type type_by_name(const char * s) {
+     return GGML_TYPE_COUNT;
+ }
+ 
+-int main(int argc, char ** argv) {
+-    if (argc < 5) {
+-        fprintf(stderr, "usage: %s <type> <K> <M> <ncols> [iters]\n", argv[0]);
+-        return 2;
+-    }
+-    const ggml_type type = type_by_name(argv[1]);
+-    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[1]); return 2; }
+-    const int64_t K = atoll(argv[2]), M = atoll(argv[3]), ncols = atoll(argv[4]);
+-    const int iters = argc > 5 ? atoi(argv[5]) : 50;
++// One shape, allocated once: both modes and both arms time this exact graph.
++struct bench {
++    ggml_backend_t backend = nullptr;
++    ggml_context * ctx     = nullptr;
++    ggml_gallocr_t alloc   = nullptr;
++    ggml_cgraph  * gf      = nullptr;
++    double         gb      = 0.0; // weight bytes streamed per call
++};
+ 
++static bool bench_init(bench & h, ggml_type type, int64_t K, int64_t M, int64_t ncols) {
+     ggml_backend_load_all();
+     ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+-    if (!dev) { fprintf(stderr, "no GPU backend\n"); return 1; }
+-    ggml_backend_t backend = ggml_backend_dev_init(dev, nullptr);
++    if (!dev) { fprintf(stderr, "no GPU backend\n"); return false; }
++    h.backend = ggml_backend_dev_init(dev, nullptr);
+ 
+     struct ggml_init_params ip = { 512ull << 20, nullptr, true }; // no_alloc: the graph allocator puts tensors on the device
+-    ggml_context * ctx = ggml_init(ip);
+-    ggml_tensor * a = ggml_new_tensor_2d(ctx, type, K, M);
+-    ggml_tensor * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, ncols);
+-    ggml_tensor * c = ggml_mul_mat(ctx, a, b);
+-    ggml_cgraph * gf = ggml_new_graph(ctx);
+-    ggml_build_forward_expand(gf, c);
++    h.ctx = ggml_init(ip);
++    ggml_tensor * a = ggml_new_tensor_2d(h.ctx, type, K, M);
++    ggml_tensor * b = ggml_new_tensor_2d(h.ctx, GGML_TYPE_F32, K, ncols);
++    ggml_tensor * c = ggml_mul_mat(h.ctx, a, b);
++    h.gf = ggml_new_graph(h.ctx);
++    ggml_build_forward_expand(h.gf, c);
+ 
+-    ggml_gallocr_t alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
+-    if (!ggml_gallocr_alloc_graph(alloc, gf)) { fprintf(stderr, "alloc failed\n"); return 1; }
++    h.alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(h.backend));
++    if (!ggml_gallocr_alloc_graph(h.alloc, h.gf)) { fprintf(stderr, "alloc failed\n"); return false; }
+ 
+     // Fill with a non-zero pattern: zero weights would let the dequant short-circuit nothing,
+     // but they do change the fp32 multiply inputs, so keep values ordinary.
+@@ -58,21 +76,168 @@ int main(int argc, char ** argv) {
+     std::vector<float> bbuf(K*ncols, 0.01f);
+     ggml_backend_tensor_set(b, bbuf.data(), 0, bbuf.size()*sizeof(float));
+ 
+-    for (int i = 0; i < 5; ++i) ggml_backend_graph_compute(backend, gf);
+-    ggml_backend_synchronize(backend);
++    h.gb = (double) ggml_nbytes(a) / 1e9;
++    return true;
++}
++
++static void bench_free(bench & h) {
++    if (h.alloc) ggml_gallocr_free(h.alloc);
++    if (h.ctx) ggml_free(h.ctx);
++    if (h.backend) ggml_backend_free(h.backend);
++}
+ 
++// Microseconds per call over `iters` calls.
++static double bench_us(bench & h, int iters) {
+     auto t0 = std::chrono::steady_clock::now();
+-    for (int i = 0; i < iters; ++i) ggml_backend_graph_compute(backend, gf);
+-    ggml_backend_synchronize(backend);
++    for (int i = 0; i < iters; ++i) ggml_backend_graph_compute(h.backend, h.gf);
++    ggml_backend_synchronize(h.backend);
+     auto t1 = std::chrono::steady_clock::now();
++    return std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
++}
++
++static double bench_gbs(bench & h, int iters) {
++    return h.gb * 1e6 / bench_us(h, iters);
++}
++
++// Sorts in place; the caller keeps the sorted copy for the quantiles.
++static double median(std::vector<double> v) {
++    std::sort(v.begin(), v.end());
++    const size_t n = v.size();
++    return n % 2 ? v[n/2] : 0.5*(v[n/2 - 1] + v[n/2]);
++}
++
++// Nearest-rank quantile of an ascending vector.
++static double quantile(const std::vector<double> & sorted, double p) {
++    const size_t i = (size_t) std::lround(p*(sorted.size() - 1));
++    return sorted[i];
++}
++
++static void set_geom(int geom) {
++    char buf[16];
++    snprintf(buf, sizeof buf, "%d", geom);
++    setenv("KRAKER_MMVQ_GEOM", buf, 1);
++    kraker_mmvq_geom_reload();
++}
++
++static void print_spread(const char * label, const std::vector<double> & v) {
++    const double med = median(v);
++    const double lo = *std::min_element(v.begin(), v.end());
++    const double hi = *std::max_element(v.begin(), v.end());
++    printf("%-9s median %7.1f  min %7.1f  max %7.1f  spread %5.1f%%\n",
++           label, med, lo, hi, 100*(hi - lo)/med);
++}
++
++static int run_ab(int argc, char ** argv) {
++    if (argc < 9) {
++        fprintf(stderr, "usage: %s --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]\n", argv[0]);
++        return 2;
++    }
++    const int geomA = atoi(argv[2]);
++    const int geomB = atoi(argv[3]);
++    const ggml_type type = type_by_name(argv[4]);
++    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[4]); return 2; }
++    const int64_t K = atoll(argv[5]), M = atoll(argv[6]), ncols = atoll(argv[7]);
++    const int rounds = atoi(argv[8]);
++    const int iters = argc > 9 ? atoi(argv[9]) : 50;
++    if (rounds < 1 || iters < 1) { fprintf(stderr, "rounds and itersPerSample must be >= 1\n"); return 2; }
++
++    if (!kraker_mmvq_geom_reload) {
++        fprintf(stderr,
++                "%s: --ab needs kraker_mmvq_geom_reload, which this binary did not link.\n"
++                "  Link the backend explicitly: -L build/bin -lggml-cuda (the backend dlopen is\n"
++                "  RTLD_LOCAL, so it cannot satisfy the symbol by itself). Without it both arms run\n"
++                "  the same kernel and the TIE would mean nothing.\n", argv[0]);
++        return 2;
++    }
++    if (geomA == geomB) fprintf(stderr, "warning: geomA == geomB, this run can only calibrate the rig\n");
++
++    bench h;
++    if (!bench_init(h, type, K, M, ncols)) return 1;
++
++    // Warm up before any timing: a cold card measures the clock ramp, not the kernel. Time-boxed
++    // (>= 1 s, >= 200 calls) rather than a fixed count, because a 4 MB decode shape needs orders of
++    // magnitude more calls than a 50 MB one to reach the same seconds of burn-in.
++    {
++        const double us1 = bench_us(h, 20);
++        const int warmup = (int) std::min(100000.0, std::max(200.0, 1e6/us1));
++        set_geom(geomA); bench_us(h, warmup);
++        set_geom(geomB); bench_us(h, warmup);
++        printf("warmup %d calls per arm\n", warmup);
++    }
++
++    printf("geom %d vs %d  %-6s K=%-5lld M=%-5lld n=%-2lld  %d rounds x %d iters  (%.4f GB/call)\n",
++           geomA, geomB, argv[4], (long long) K, (long long) M, (long long) ncols, rounds, iters, h.gb);
++    printf("%5s  %-4s %9s %9s %7s\n", "round", "order", "A GB/s", "B GB/s", "B/A");
++
++    std::vector<double> ga_all, gb_all, ratio;
++    for (int r = 0; r < rounds; ++r) {
++        double ga, gb;
++        const bool ab = (r % 2) == 0; // swap the order every other round so drift cancels
++        if (ab) {
++            set_geom(geomA); ga = bench_gbs(h, iters);
++            set_geom(geomB); gb = bench_gbs(h, iters);
++        } else {
++            set_geom(geomB); gb = bench_gbs(h, iters);
++            set_geom(geomA); ga = bench_gbs(h, iters);
++        }
++        ga_all.push_back(ga);
++        gb_all.push_back(gb);
++        ratio.push_back(gb/ga);
++        printf("%5d  %-4s %9.1f %9.1f %7.3f\n", r + 1, ab ? "A,B" : "B,A", ga, gb, gb/ga);
++    }
++
++    std::vector<double> rs = ratio;
++    std::sort(rs.begin(), rs.end());
++    const double med = median(rs);
++    const double mn = rs.front(), mx = rs.back();
++    const double iqr = quantile(rs, 0.75) - quantile(rs, 0.25);
++
++    printf("\nB/A       median %7.3f  min %7.3f  max %7.3f  IQR %5.3f  spread %5.1f%%\n",
++           med, mn, mx, iqr, 100*(mx - mn)/med);
++    print_spread("A GB/s", ga_all);
++    print_spread("B GB/s", gb_all);
++
++    // A ratio distribution wider than the 5% band decides nothing: that is UNMEASURABLE, not a
++    // TIE. Inside the band WIN/LOSS are the band itself, and anything in +/-5% is a TIE.
++    const char * verdict;
++    if (iqr >= 0.05)                      verdict = "UNMEASURABLE";
++    else if (med >= 1.05)                 verdict = "WIN";
++    else if (med <= 0.95)                 verdict = "LOSS";
++    else                                  verdict = "TIE";
++
++    const double floor_pct = 100*std::max(0.05, iqr);
++    printf("%s: median B/A %.3f (IQR %.3f) - this run could only resolve effects >= %.1f%%",
++           verdict, med, iqr, floor_pct);
++    if (verdict[0] == 'T') printf("; a TIE on identical variants is the expected calibration result, not evidence of no effect");
++    printf("\n");
++
++    bench_free(h);
++    return 0;
++}
++
++int main(int argc, char ** argv) {
++    if (argc > 1 && strcmp(argv[1], "--ab") == 0) return run_ab(argc, argv);
++
++    if (argc < 5) {
++        fprintf(stderr, "usage: %s <type> <K> <M> <ncols> [iters]\n", argv[0]);
++        fprintf(stderr, "       %s --ab <geomA> <geomB> <type> <K> <M> <ncols> <rounds> [itersPerSample]\n", argv[0]);
++        return 2;
++    }
++    const ggml_type type = type_by_name(argv[1]);
++    if (type == GGML_TYPE_COUNT) { fprintf(stderr, "unknown type %s\n", argv[1]); return 2; }
++    const int64_t K = atoll(argv[2]), M = atoll(argv[3]), ncols = atoll(argv[4]);
++    const int iters = argc > 5 ? atoi(argv[5]) : 50;
++
++    bench h;
++    if (!bench_init(h, type, K, M, ncols)) return 1;
++
++    for (int i = 0; i < 5; ++i) ggml_backend_graph_compute(h.backend, h.gf);
++    ggml_backend_synchronize(h.backend);
+ 
+-    const double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
+-    const double gb = (double) ggml_nbytes(a) / 1e9;
++    const double us = bench_us(h, iters);
+     printf("%-8s K=%-6lld M=%-6lld n=%-2lld  %9.2f us  %6.1f GB/s\n", argv[1], (long long) K, (long long) M,
+-           (long long) ncols, us, gb*1e6/us);
++           (long long) ncols, us, h.gb*1e6/us);
+ 
+-    ggml_gallocr_free(alloc);
+-    ggml_free(ctx);
+-    ggml_backend_free(backend);
++    bench_free(h);
+     return 0;
+ }
+-- 
+2.47.3
+

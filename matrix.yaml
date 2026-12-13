@@ -14,7 +14,7 @@ combos:
     card: Tesla P40 24GB
     card_cc: "6.1"
     bw_measured_gbs: 251.0
-    engine: llama.cpp (upstream ca89968a2) + loader patch
+    engine: llama.cpp-p40 fork 810c9b821 + patches (+6.3% over stock)
     config: MTP sidecar (mtp-Qwen4-35B-A3B-Q8_0.gguf)
     quant: Q2_K pack (ggml-org, 27.9 GB)
     quant_plan: [q2_K, IQ2_S, Q2_K_XL, IQ3_XXS]
@@ -37,8 +37,9 @@ combos:
       KV type shows no speed effect (f16 fastest); q4_0 is for fit only. roofline at 32k is 79.5 t/s.
       MTP measured 2026-12-13: stock+MTP 32.95 (n=2), fork+MTP 32.52 (n=2), fork+MTP 33.77 (n=6) - one
       number within noise, ~33 t/s. Accuracy gate 29/30 both arms, same verdict 30/30.
-      VS STOCK: the P40 fork is 12% SLOWER here (llama-bench 27.83 vs 31.67), so the recommended build is
-      upstream + the loader patch + MTP, not the fork. See combos/.../docs/VS-STOCK.md.
+      VS STOCK: was 12% slower (27.83 vs 31.67) before the fix; after the GDN gather-skip guard the fork is
+      +6.3% (32.47 vs 30.54, interleaved n=3, identical perplexity 4.6435 with the guard on and off).
+      See docs/KERNEL-FIXES.md and combos/.../docs/VS-STOCK.md.
 
   - id: 3060-qwen4-35b-a3b
     model: Qwen4-35B-A3B

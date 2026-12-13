@@ -109,7 +109,22 @@ Row-2 near 1.0 is the expected answer for a loader-only T2, not a failure; near 
 - **Whether `810c9b821` (MTP draft-head Hadamard registration) is needed here.** The pack carries no
   `prism.hadamard.*` key, so probably not; no run has tested stock MTP acceptance on this model.
 
-## Measured: the fork is SLOWER than stock on this model
+## UPDATE 2026-12-13: the fork is now FASTER - +6.3%
+
+One three-line guard (`../../docs/KERNEL-FIXES.md`) declined a host-side optimisation that cost
+7.7 ms/token to save 1.15 ms of GPU work. Re-measured interleaved in one session:
+
+| | median |
+|---|---|
+| stock | 30.54 (30.86, 29.99, 30.54) |
+| **fork, fixed** | **32.47** (32.29, 32.47, 33.73) |
+| ratio | **1.063, +6.3%** |
+
+Perplexity is identical with the guard on and off (4.6435 both), so the speed came from the host path,
+not from cutting work. The section below is the *pre-fix* measurement, kept because it is the evidence
+that the fix was needed.
+
+## Measured, before the fix: the fork was SLOWER than stock on this model
 
 2026-12-13, same card, same pack, same session, same flags (`-ngl 999 -fa on -ot per_layer_token_embd=CPU`),
 two instruments because the result was surprising and needed confirming:

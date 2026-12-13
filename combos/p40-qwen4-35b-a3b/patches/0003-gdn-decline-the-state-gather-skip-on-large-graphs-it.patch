@@ -1,0 +1,46 @@
+From eae732a25ad0dc7d8b6e98f57b97383bda631d71 Mon Sep 17 00:00:00 2001
+From: EduardoNeville <eduardoneville82@gmail.com>
+Date: Sun, 13 Dec 2026 23:23:39 +0100
+Subject: [PATCH 3/3] gdn: decline the state-gather skip on large graphs - it
+ costs 7.7 ms/token here
+
+ggml_cuda_try_gdn_state_gather decides by two forward scans of the node list, once per dispatch, so its
+cost scales with the nodes remaining after i. On Qwen4-35B-A3B (2372 nodes) that is ~130 us of host time
+per successful gather, 1950 per run: ~7.7 ms/token of CPU, to save 1.15 ms/token of GPU work (1.15 ms
+over the whole run, from the nsys kernel totals). Measured with GGML_CUDA_GDN_GATHER=0 as the control:
+turning the skip off made the model 20% faster.
+
+The guard declines the skip above 800 nodes, before paying for the scans. Numerics unchanged: the
+gathered copy and the in-place read are equivalent, and perplexity on the pinned corpus at -c 1 chunk is
+4.6435 with the skip on and 4.6435 with it declined.
+
+An earlier attempt cached the verdict per (graph, uid, node) - that aborted in graph_compute, because
+cgraph->uid is re-stamped by ggml_backend_sched_split_graph on every call and the cached node index went
+stale. Guard by graph size rather than caching a structural verdict.
+---
+ ggml/src/ggml-cuda/ggml-cuda.cu | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 562e5c472..c7f8ae01c 100755
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -4883,6 +4883,15 @@ static bool ggml_cuda_try_gdn_state_gather(const ggml_cgraph * cgraph, int i) {
+         const char * s = getenv("GGML_CUDA_GDN_GATHER");
+         return !s || atoi(s) != 0;
+     }();
++    // The verdict is decided by two forward scans of the node list below, so their cost is
++    // proportional to the nodes that remain after i, and both run on every dispatch. Measured on
++    // Qwen4-35B-A3B (2372 nodes): ~130 us of host time per successful gather, 1950 per run, i.e.
++    // ~7.7 ms/token - to save 1.15 ms/token of GPU work. Above this size the skip is a net loss, so
++    // decline it before paying for the scans. ggml-cuda.cu:4881; measured in
++    // docs/GAP-ANALYSIS.md and docs/KERNEL-FIXES.md of the kernel-kraker repo.
++    if (cgraph->n_nodes > 800) {
++        return false;
++    }
+     const ggml_tensor * node = cgraph->nodes[i];
+     if (!enabled || node->op != GGML_OP_GET_ROWS || (node->flags & GGML_TENSOR_FLAG_OUTPUT) ||
+             node->type != GGML_TYPE_F32 || node->src[0]->type != GGML_TYPE_F32 || node->src[1]->type != GGML_TYPE_I32 ||
+-- 
+2.47.3
+
